@@ -11,6 +11,13 @@ export async function POST(request: Request) {
     const user = await User.findOne({ username, password }).lean() as any;
 
     if (user) {
+      if (String(user.status || '').trim().toLowerCase() === 'inactive') {
+        return NextResponse.json(
+          { success: false, message: "Your account is inactive. Please contact admin." },
+          { status: 403 }
+        );
+      }
+
       // Return the user data in the format the frontend expects (array)
       let userData = user.rawValues;
       if (!userData || userData.length === 0) {

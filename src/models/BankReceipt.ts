@@ -12,6 +12,7 @@ const BankReceiptSchema: Schema = new Schema({
   imageDataUrl: { type: String, default: "" },
   status: { type: String, default: "Submitted" },
   reviewedBy: { type: String, default: "" },
+  rejectionReason: { type: String, default: "" },
 }, { timestamps: true });
 
 BankReceiptSchema.index({ createdAt: -1 });

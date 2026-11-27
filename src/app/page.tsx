@@ -881,9 +881,17 @@ export default function FleetApp() {
   const [updatingPaymentId, setUpdatingPaymentId] = useState<string | null>(null);
   const [paymentSearch, setPaymentSearch] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('All');
+  const [paymentPage, setPaymentPage] = useState(1);
   const [driverPaymentList, setDriverPaymentList] = useState<any[]>([]);
   const [loadingDriverPaymentList, setLoadingDriverPaymentList] = useState(false);
   const [driverPaymentPage, setDriverPaymentPage] = useState(1);
+  const [rejectPaymentTarget, setRejectPaymentTarget] = useState<{ id: string; reference?: string } | null>(null);
+  const [rejectReasonText, setRejectReasonText] = useState('');
+  const [editingDriverPayment, setEditingDriverPayment] = useState<any | null>(null);
+  const [editDriverReceiptValue, setEditDriverReceiptValue] = useState('');
+  const [editDriverComments, setEditDriverComments] = useState('');
+  const [editDriverReceiptFile, setEditDriverReceiptFile] = useState<File | null>(null);
+  const [resubmittingDriverPayment, setResubmittingDriverPayment] = useState(false);
 
   const fetchDriverPaymentList = async (drvId?: string) => {
     const idToUse = drvId || user?.[0];
@@ -989,7 +997,12 @@ export default function FleetApp() {
     return map;
   }, [paymentList]);
 
-  const handleUpdatePaymentStatus = async (id: string, newStatus: 'Approved' | 'Rejected', reference?: string) => {
+  const handleUpdatePaymentStatus = async (
+    id: string,
+    newStatus: 'Approved' | 'Rejected',
+    reference?: string,
+    rejectionReason?: string
+  ) => {
     if (updatingPaymentId) return;
     setUpdatingPaymentId(id);
     const reviewer = String(
@@ -999,13 +1012,27 @@ export default function FleetApp() {
       const res = await fetch('/api/fleet/bank-receipts', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status: newStatus, reviewedBy: reviewer })
+        body: JSON.stringify({
+          id,
+          status: newStatus,
+          reviewedBy: reviewer,
+          ...(newStatus === 'Rejected' ? { rejectionReason: String(rejectionReason || '').trim() } : {})
+        })
       });
       const data = await safeJson(res);
       if (data.error) throw new Error(data.error);
 
       setPaymentList((prev: any[]) =>
-        prev.map((p: any) => (p._id === id ? { ...p, status: newStatus, reviewedBy: reviewer } : p))
+        prev.map((p: any) =>
+          p._id === id
+            ? {
+                ...p,
+                status: newStatus,
+                reviewedBy: reviewer,
+                rejectionReason: newStatus === 'Rejected' ? String(rejectionReason || '').trim() : ''
+              }
+            : p
+        )
       );
 
       if (reference) {
@@ -1033,6 +1060,53 @@ export default function FleetApp() {
       setAlert({ type: 'error', message: err.message || 'Failed to update payment status' });
     } finally {
       setUpdatingPaymentId(null);
+      setTimeout(() => setAlert(null), 3000);
+    }
+  };
+
+  const handleResubmitDriverPayment = async () => {
+    if (!editingDriverPayment || resubmittingDriverPayment) return;
+    const numVal = Number(editDriverReceiptValue);
+    if (!editDriverReceiptValue || isNaN(numVal) || numVal <= 0) {
+      setAlert({ type: 'error', message: 'Please enter a valid Receipt Value.' });
+      setTimeout(() => setAlert(null), 3000);
+      return;
+    }
+
+    setResubmittingDriverPayment(true);
+    setAlert({ type: 'warning', message: 'Resubmitting bank receipt...' });
+    try {
+      let fileData: string | undefined;
+      let fileName: string | undefined;
+      if (editDriverReceiptFile) {
+        fileData = await fileToBase64(editDriverReceiptFile);
+        fileName = `${editingDriverPayment.reference}_BankReceipt_${Date.now()}`;
+      }
+
+      const res = await fetch('/api/fleet/bank-receipts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingDriverPayment._id,
+          action: 'resubmit',
+          receiptValue: numVal,
+          comments: editDriverComments,
+          ...(fileData ? { fileData, fileName } : {})
+        })
+      });
+      const data = await safeJson(res);
+      if (data.error) throw new Error(data.error);
+
+      setAlert({ type: 'success', message: 'Payment receipt resubmitted successfully!' });
+      setEditingDriverPayment(null);
+      setEditDriverReceiptFile(null);
+      if (user && user[0]) {
+        fetchDriverPaymentList(user[0]);
+      }
+    } catch (err: any) {
+      setAlert({ type: 'error', message: err.message || 'Failed to resubmit bank receipt' });
+    } finally {
+      setResubmittingDriverPayment(false);
       setTimeout(() => setAlert(null), 3000);
     }
   };
@@ -4884,14 +4958,14 @@ export default function FleetApp() {
                       </p>
                     </div>
                   ) : (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80">
+                    <div className="-mx-2.5 sm:-mx-3 overflow-hidden rounded-2xl border border-slate-200/80">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200/80">
-                            <th className="py-2.5 px-2.5 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Ref</th>
-                            <th className="py-2.5 px-2.5 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Receipt Value</th>
-                            <th className="py-2.5 px-2.5 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider text-center">Receipt</th>
-                            <th className="py-2.5 px-2.5 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider text-right">Status</th>
+                            <th className="py-2.5 px-2 text-[9.5px] sm:text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Ref</th>
+                            <th className="py-2.5 px-2 text-[9.5px] sm:text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Receipt Value</th>
+                            <th className="py-2.5 px-2 text-[9.5px] sm:text-[10px] font-extrabold text-slate-500 uppercase tracking-wider text-center">Receipt</th>
+                            <th className="py-2.5 px-2 text-[9.5px] sm:text-[10px] font-extrabold text-slate-500 uppercase tracking-wider text-right">Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 bg-white">
@@ -4906,14 +4980,15 @@ export default function FleetApp() {
                             const receiptValNum = Number(p.receiptValue || 0);
 
                             return (
-                              <tr key={p._id || idx} className="hover:bg-slate-50/70 transition-colors">
-                                <td className="py-2.5 px-2.5 text-xs font-extrabold text-slate-800 font-mono whitespace-nowrap">
+                              <React.Fragment key={p._id || idx}>
+                              <tr className="hover:bg-slate-50/70 transition-colors">
+                                <td className="py-2.5 px-2 text-[11px] sm:text-xs font-extrabold text-slate-800 font-mono whitespace-nowrap">
                                   {p.tripRef || p.reference}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-xs font-bold text-emerald-600 whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-[11px] sm:text-xs font-bold text-emerald-600 whitespace-nowrap">
                                   Rs. {receiptValNum.toLocaleString()}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                                <td className="py-2.5 px-2 text-center whitespace-nowrap">
                                   {p.imageDataUrl ? (
                                     <button
                                       type="button"
@@ -4923,30 +4998,57 @@ export default function FleetApp() {
                                           name: p.imageName || `${p.reference} Bank Receipt`,
                                         })
                                       }
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200/70 font-bold text-[10px] transition-colors cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200/70 font-bold text-[9.5px] transition-colors cursor-pointer"
                                     >
-                                      <Camera className="w-3 h-3" />
+                                      <Camera className="w-2.5 h-2.5" />
                                       <span>View</span>
                                     </button>
                                   ) : (
                                     <span className="text-xs text-slate-400">-</span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
-                                  <span
-                                    className={cn(
-                                      "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider border",
-                                      displayStatus === 'Approved'
-                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                        : displayStatus === 'Rejected'
-                                        ? "bg-rose-50 text-rose-700 border-rose-200"
-                                        : "bg-amber-50 text-amber-700 border-amber-200"
+                                <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                  <div className="inline-flex flex-col items-end gap-1">
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] font-extrabold uppercase tracking-wider border",
+                                        displayStatus === 'Approved'
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                          : displayStatus === 'Rejected'
+                                          ? "bg-rose-50 text-rose-700 border-rose-200"
+                                          : "bg-amber-50 text-amber-700 border-amber-200"
+                                      )}
+                                    >
+                                      {displayStatus}
+                                    </span>
+                                    {displayStatus === 'Rejected' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingDriverPayment(p);
+                                          setEditDriverReceiptValue(String(p.receiptValue ?? ''));
+                                          setEditDriverComments(String(p.comments ?? ''));
+                                          setEditDriverReceiptFile(null);
+                                        }}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 font-extrabold text-[8.5px] font-sans uppercase tracking-wider transition-colors cursor-pointer"
+                                        title="Edit & Submit Again"
+                                      >
+                                        <Edit className="w-2.5 h-2.5" />
+                                        <span>Edit</span>
+                                      </button>
                                     )}
-                                  >
-                                    {displayStatus}
-                                  </span>
+                                  </div>
                                 </td>
                               </tr>
+                              {displayStatus === 'Rejected' && p.rejectionReason ? (
+                                <tr key={`${p._id || idx}-reason`} className="bg-rose-50/70">
+                                  <td colSpan={4} className="px-3 py-2 text-[11px] text-rose-700 font-semibold leading-snug">
+                                    <span className="font-extrabold uppercase tracking-wider text-[9.5px] text-rose-800 mr-1.5">Issue:</span>
+                                    <span>{p.rejectionReason}</span>
+                                  </td>
+                                </tr>
+                              ) : null}
+                            </React.Fragment>
                             );
                           })}
                         </tbody>
@@ -5814,6 +5916,56 @@ export default function FleetApp() {
                             </div>
                           </div>
                         )}
+
+                        {fleetSubTab === 'payment-list' && (() => {
+                          const PAYMENT_PAGE_SIZE = 20;
+                          const totalPaymentItems = filteredPaymentList.length;
+                          const totalPaymentPages = Math.max(1, Math.ceil(totalPaymentItems / PAYMENT_PAGE_SIZE));
+                          const currentPaymentPage = Math.min(paymentPage, totalPaymentPages);
+                          if (totalPaymentPages <= 1) return null;
+                          return (
+                            <div className="flex items-center gap-3">
+                              <p className="text-[9px] text-slate-500 font-medium whitespace-nowrap">
+                                Showing <span className="text-white font-bold">{((currentPaymentPage - 1) * PAYMENT_PAGE_SIZE) + 1}</span> to <span className="text-white font-bold">{Math.min(currentPaymentPage * PAYMENT_PAGE_SIZE, totalPaymentItems)}</span> of <span className="text-white font-bold">{totalPaymentItems}</span>
+                              </p>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentPage(prev => Math.max(1, prev - 1))}
+                                  disabled={currentPaymentPage === 1}
+                                  className="p-1 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 transition-all cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                {Array.from({ length: Math.min(5, totalPaymentPages) }).map((_, i) => {
+                                  let pageNum = 1;
+                                  if (totalPaymentPages <= 5) pageNum = i + 1;
+                                  else if (currentPaymentPage <= 3) pageNum = i + 1;
+                                  else if (currentPaymentPage >= totalPaymentPages - 2) pageNum = totalPaymentPages - 4 + i;
+                                  else pageNum = currentPaymentPage - 2 + i;
+                                  return (
+                                    <button
+                                      key={i}
+                                      type="button"
+                                      onClick={() => setPaymentPage(pageNum)}
+                                      className={cn("w-6 h-6 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center cursor-pointer", currentPaymentPage === pageNum ? "bg-emerald-500 text-black" : "text-slate-400 hover:text-white hover:bg-white/5")}
+                                    >
+                                      {pageNum}
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentPage(prev => Math.min(totalPaymentPages, prev + 1))}
+                                  disabled={currentPaymentPage === totalPaymentPages}
+                                  className="p-1 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 transition-all cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5 mr-2 w-80 hidden sm:flex">
@@ -5827,6 +5979,7 @@ export default function FleetApp() {
                               onChange={(e) => {
                                 if (fleetSubTab === 'payment-list') {
                                   setPaymentSearch(e.target.value);
+                                  setPaymentPage(1);
                                 } else {
                                   setFleetSearch(e.target.value);
                                 }
@@ -5842,7 +5995,7 @@ export default function FleetApp() {
                             {fleetSubTab === 'payment-list' && paymentSearch && (
                               <button
                                 type="button"
-                                onClick={() => setPaymentSearch('')}
+                                onClick={() => { setPaymentSearch(''); setPaymentPage(1); }}
                                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                                 title="Clear search"
                               >
@@ -5929,7 +6082,12 @@ export default function FleetApp() {
                                 </td>
                               </tr>
                             ) : (
-                              filteredPaymentList.map((p: any, idx: number) => {
+                              (() => {
+                                const PAYMENT_PAGE_SIZE = 20;
+                                const totalPaymentPages = Math.max(1, Math.ceil(filteredPaymentList.length / PAYMENT_PAGE_SIZE));
+                                const currentPaymentPage = Math.min(paymentPage, totalPaymentPages);
+                                return filteredPaymentList.slice((currentPaymentPage - 1) * PAYMENT_PAGE_SIZE, currentPaymentPage * PAYMENT_PAGE_SIZE);
+                              })().map((p: any, idx: number) => {
                                 const fleetMatch = adminData?.tables?.fleetData?.find(
                                   (t: any) => (t.rf && t.rf === p.reference) || 
                                               (t.values?.[1] && t.values[1] === p.reference) ||
@@ -5993,14 +6151,24 @@ export default function FleetApp() {
                                     {p.createdAt ? new Date(p.createdAt).toLocaleString('sv-SE').replace('T', ' ') : '-'}
                                   </td>
                                   <td className="py-2.5 px-6 text-xs whitespace-nowrap">
-                                    <span className={cn(
-                                      "px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border",
-                                      p.status === 'Approved' ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" :
-                                        p.status === 'Rejected' ? "bg-rose-500/15 text-rose-400 border-rose-500/30" :
-                                          "bg-amber-500/15 text-amber-400 border-amber-500/30"
-                                    )}>
-                                      {p.status || 'Submitted'}
-                                    </span>
+                                    <div className="flex flex-col items-start gap-0.5">
+                                      <span
+                                        title={p.status === 'Rejected' && p.rejectionReason ? `Reason: ${p.rejectionReason}` : undefined}
+                                        className={cn(
+                                          "px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border",
+                                          p.status === 'Approved' ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" :
+                                            p.status === 'Rejected' ? "bg-rose-500/15 text-rose-400 border-rose-500/30" :
+                                              "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                                        )}
+                                      >
+                                        {p.status || 'Submitted'}
+                                      </span>
+                                      {p.status === 'Rejected' && p.rejectionReason && (
+                                        <span className="text-[10px] text-rose-400/90 max-w-[160px] truncate" title={p.rejectionReason}>
+                                          {p.rejectionReason}
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                   <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-300 font-medium">
                                     {p.reviewedBy || '-'}
@@ -6025,7 +6193,10 @@ export default function FleetApp() {
                                       <button
                                         type="button"
                                         disabled={updatingPaymentId === p._id || p.status === 'Approved' || p.status === 'Rejected'}
-                                        onClick={() => handleUpdatePaymentStatus(p._id, 'Rejected', p.reference)}
+                                        onClick={() => {
+                                          setRejectPaymentTarget({ id: p._id, reference: p.reference });
+                                          setRejectReasonText('');
+                                        }}
                                         className={cn(
                                           "px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all",
                                           p.status === 'Approved' || p.status === 'Rejected'
@@ -10658,6 +10829,204 @@ export default function FleetApp() {
                 </form>
               </motion.div>
             </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Admin Reject Payment Reason Modal */}
+        <AnimatePresence>
+          {rejectPaymentTarget && (
+            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                className="bg-slate-900 border border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-white"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-wider text-rose-400">Reject Payment</h3>
+                    {rejectPaymentTarget.reference && (
+                      <p className="text-[11px] text-slate-400 font-mono mt-0.5">Ref: {rejectPaymentTarget.reference}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRejectPaymentTarget(null);
+                      setRejectReasonText('');
+                    }}
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
+                    Rejection Reason <span className="text-rose-400">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={rejectReasonText}
+                    onChange={(e) => setRejectReasonText(e.target.value)}
+                    placeholder="Enter reason for rejecting this payment..."
+                    className="w-full bg-slate-950/70 border border-white/10 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 transition-colors resize-none"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(updatingPaymentId)}
+                    onClick={() => {
+                      setRejectPaymentTarget(null);
+                      setRejectReasonText('');
+                    }}
+                    className="px-4 py-2 rounded-xl border border-white/10 text-slate-300 hover:text-white hover:bg-white/5 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!rejectReasonText.trim() || Boolean(updatingPaymentId)}
+                    onClick={async () => {
+                      if (!rejectPaymentTarget || !rejectReasonText.trim()) return;
+                      const target = rejectPaymentTarget;
+                      const reason = rejectReasonText.trim();
+                      await handleUpdatePaymentStatus(target.id, 'Rejected', target.reference, reason);
+                      setRejectPaymentTarget(null);
+                      setRejectReasonText('');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {updatingPaymentId === rejectPaymentTarget.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
+                    <span>Confirm Reject</span>
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Driver Edit & Resubmit Rejected Payment Modal */}
+        <AnimatePresence>
+          {editingDriverPayment && (
+            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                className="bg-white border border-slate-100 rounded-3xl w-full max-w-md p-5 sm:p-6 shadow-2xl space-y-4 text-slate-800"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Edit & Resubmit Payment</h3>
+                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      Ref: {editingDriverPayment.tripRef || editingDriverPayment.reference}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDriverPayment(null);
+                      setEditDriverReceiptFile(null);
+                    }}
+                    className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {editingDriverPayment.rejectionReason && (
+                  <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-700 text-xs leading-snug">
+                    <span className="font-extrabold uppercase tracking-wider text-[10px] text-rose-800 block mb-0.5">
+                      Rejection Issue
+                    </span>
+                    <span className="font-semibold">{editingDriverPayment.rejectionReason}</span>
+                  </div>
+                )}
+
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">
+                      Receipt Value (Rs.) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={editDriverReceiptValue}
+                      onChange={(e) => setEditDriverReceiptValue(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-teal-600"
+                      placeholder="Enter receipt value"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">
+                      Comments
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={editDriverComments}
+                      onChange={(e) => setEditDriverComments(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-teal-600 resize-none"
+                      placeholder="Optional comments..."
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">
+                      Update Bank Receipt Image (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files[0]) {
+                          setEditDriverReceiptFile(e.target.files[0]);
+                        }
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs text-slate-700 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-[10px] file:font-extrabold file:uppercase file:bg-teal-600 file:text-white hover:file:bg-teal-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={resubmittingDriverPayment}
+                    onClick={() => {
+                      setEditingDriverPayment(null);
+                      setEditDriverReceiptFile(null);
+                    }}
+                    className="flex-1 py-2.5 rounded-2xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-extrabold text-xs uppercase tracking-wider cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resubmittingDriverPayment}
+                    onClick={handleResubmitDriverPayment}
+                    className="flex-1 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                  >
+                    {resubmittingDriverPayment ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      <span>Submit Again</span>
+                    )}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
           )}
         </AnimatePresence>
       </main>

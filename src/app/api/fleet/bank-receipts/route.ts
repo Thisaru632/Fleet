@@ -327,19 +327,84 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     await dbConnect();
-    const { id, status, reviewedBy } = await request.json();
+    const {
+      id,
+      status,
+      reviewedBy,
+      rejectionReason,
+      action,
+      receiptValue,
+      comments,
+      fileData,
+      fileName,
+    } = await request.json();
 
-    if (!id || !status) {
-      return NextResponse.json({ error: "ID and status are required" }, { status: 400 });
-    }
-
-    if (!["Approved", "Rejected", "Submitted"].includes(status)) {
-      return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
+    if (!id) {
+      return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
     const existingReceipt: any = await BankReceipt.findById(id).lean();
     if (!existingReceipt) {
       return NextResponse.json({ error: "Bank receipt not found" }, { status: 404 });
+    }
+
+    // Driver editing and resubmitting a rejected payment record
+    if (action === "resubmit") {
+      if (existingReceipt.status !== "Rejected") {
+        return NextResponse.json(
+          { error: "Only rejected receipts can be edited and resubmitted." },
+          { status: 400 }
+        );
+      }
+
+      const numReceiptValue = Number(receiptValue);
+      if (!receiptValue || isNaN(numReceiptValue) || numReceiptValue <= 0) {
+        return NextResponse.json(
+          { error: "Please enter a valid Receipt Value." },
+          { status: 400 }
+        );
+      }
+
+      const resubmitFields: Record<string, any> = {
+        receiptValue: numReceiptValue,
+        comments: comments !== undefined ? String(comments).trim() : existingReceipt.comments || "",
+        status: "Submitted",
+        rejectionReason: "",
+        reviewedBy: "",
+      };
+
+      if (fileData) {
+        resubmitFields.imageDataUrl = fileData;
+        resubmitFields.imageName = fileName || existingReceipt.imageName || `${existingReceipt.reference}_BankReceipt_${Date.now()}`;
+      }
+
+      const updatedReceipt = await BankReceipt.findByIdAndUpdate(
+        id,
+        { $set: resubmitFields },
+        { new: true, strict: false }
+      );
+
+      if (updatedReceipt.reference || updatedReceipt.tripRef) {
+        await Trip.updateMany(
+          {
+            $or: [
+              ...(updatedReceipt.reference ? [{ reference: updatedReceipt.reference.trim() }, { "rawValues.1": updatedReceipt.reference.trim() }] : []),
+              ...(updatedReceipt.tripRef ? [{ "rawValues.12": updatedReceipt.tripRef.trim() }] : [])
+            ]
+          },
+          { $set: { paymentStatus: "Submitted" } }
+        );
+      }
+
+      return NextResponse.json({ success: true, receipt: updatedReceipt });
+    }
+
+    if (!status) {
+      return NextResponse.json({ error: "ID and status are required" }, { status: 400 });
+    }
+
+    if (!["Approved", "Rejected", "Submitted"].includes(status)) {
+      return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
     }
 
     if (existingReceipt.status === "Approved" || existingReceipt.status === "Rejected") {
@@ -349,7 +414,17 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const updateFields: Record<string, any> = { status };
+    if (status === "Rejected" && !String(rejectionReason || "").trim()) {
+      return NextResponse.json(
+        { error: "Rejection reason is required when rejecting a payment." },
+        { status: 400 }
+      );
+    }
+
+    const updateFields: Record<string, any> = {
+      status,
+      rejectionReason: status === "Rejected" ? String(rejectionReason || "").trim() : "",
+    };
     if (reviewedBy !== undefined) {
       updateFields.reviewedBy = String(reviewedBy).trim();
     }
