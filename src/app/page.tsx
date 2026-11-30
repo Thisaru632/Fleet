@@ -633,6 +633,7 @@ export default function FleetApp() {
   });
 
   const [appliedFleetSearch, setAppliedFleetSearch] = useState('');
+  const [notEnteredGarageEndOnly, setNotEnteredGarageEndOnly] = useState(false);
   const [newVehicleNumber, setNewVehicleNumber] = useState('');
   const [addingVehicle, setAddingVehicle] = useState(false);
 
@@ -875,7 +876,7 @@ export default function FleetApp() {
   const [submittingBankReceipt, setSubmittingBankReceipt] = useState(false);
   const [selectedBankTripDetails, setSelectedBankTripDetails] = useState<any>(null);
   const [loadingBankTripDetails, setLoadingBankTripDetails] = useState(false);
-  const [fleetSubTab, setFleetSubTab] = useState<'fleet' | 'payment-list'>('fleet');
+  const [fleetSubTab, setFleetSubTab] = useState<'fleet' | 'payment-list' | 'not-paid-hires'>('fleet');
   const [paymentList, setPaymentList] = useState<any[]>([]);
   const [loadingPaymentList, setLoadingPaymentList] = useState(false);
   const [updatingPaymentId, setUpdatingPaymentId] = useState<string | null>(null);
@@ -1853,7 +1854,8 @@ export default function FleetApp() {
         ...adminFilters,
         page: adminPage.toString(),
         limit: '50',
-        ...(appliedFleetSearch ? { search: appliedFleetSearch } : {})
+        ...(appliedFleetSearch ? { search: appliedFleetSearch } : {}),
+        ...(notEnteredGarageEndOnly ? { notEnteredGarageEnd: 'true' } : {})
       });
       const res = await fetch(`/api/admin/sales?${params.toString()}`);
       const data = await safeJson(res);
@@ -1883,7 +1885,7 @@ export default function FleetApp() {
         fetchAdminSales();
       }
     }
-  }, [stage, adminFilters, adminPage, user, adminTab, debouncedSearch, appliedFleetSearch]);
+  }, [stage, adminFilters, adminPage, user, adminTab, debouncedSearch, appliedFleetSearch, notEnteredGarageEndOnly]);
 
   // Periodic polling to auto-update tables and views without manual refresh
   useEffect(() => {
@@ -5306,7 +5308,9 @@ export default function FleetApp() {
               </button>
 
               {/* Filters */}
-              {adminTab !== 'overview' && adminTab !== 'vehicles' && adminTab !== 'driver-manage' && adminTab !== 'trips' && adminTab !== 'rankings' && adminTab !== 'messages' && adminTab !== 'commission' && adminTab !== 'report' && adminTab !== 'lak-mobile' && (
+              {adminTab !== 'overview' && adminTab !== 'vehicles' && adminTab !== 'driver-manage' && adminTab !== 'trips' && adminTab !== 'rankings' && adminTab !== 'messages' && adminTab !== 'commission' && adminTab !== 'report' && adminTab !== 'lak-mobile' && (() => {
+                  const isNotPaidHiresTab = adminTab === 'fleet' && fleetSubTab === 'not-paid-hires';
+                  return (
                 <div className="flex flex-col md:flex-row items-end gap-2 flex-1 w-full">
                   <div className={cn("grid gap-2 flex-1 w-full px-2 py-0.5", adminTab === 'salary' ? "grid-cols-2 md:grid-cols-3 max-w-2xl" : "grid-cols-2 md:grid-cols-6")}>
                     <div className="space-y-1">
@@ -5336,14 +5340,14 @@ export default function FleetApp() {
                         <div className="space-y-1">
                           <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Purpose</label>
                           <select
-                            disabled={adminTab === 'fleet' && fleetSubTab === 'payment-list'}
+                            disabled={isNotPaidHiresTab || (adminTab === 'fleet' && fleetSubTab === 'payment-list')}
                             className={cn(
                               "w-full input-field py-0 text-[10px] text-white h-7",
-                              adminTab === 'fleet' && fleetSubTab === 'payment-list' && "opacity-40 cursor-not-allowed"
+                              (isNotPaidHiresTab || (adminTab === 'fleet' && fleetSubTab === 'payment-list')) && "opacity-40 cursor-not-allowed"
                             )}
                             value={adminTab === 'fleet' && fleetSubTab === 'payment-list' ? 'All' : adminFilters.purpose}
                             onChange={(e) => setAdminFilters({ ...adminFilters, purpose: e.target.value })}
-                            title={adminTab === 'fleet' && fleetSubTab === 'payment-list' ? "Purpose filter disabled in Payment List" : "Filter by Purpose"}
+                            title={isNotPaidHiresTab ? "Filters disabled in Not Paid Hires" : adminTab === 'fleet' && fleetSubTab === 'payment-list' ? "Purpose filter disabled in Payment List" : "Filter by Purpose"}
                           >
                             {adminData?.filterOptions.purposes.map((p: string) => <option key={p} value={p}>{p}</option>)}
                           </select>
@@ -5351,7 +5355,11 @@ export default function FleetApp() {
                         <div className="space-y-1">
                           <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Status</label>
                           <select
-                            className="w-full input-field py-0 text-[10px] text-white h-7"
+                            disabled={isNotPaidHiresTab}
+                            className={cn(
+                              "w-full input-field py-0 text-[10px] text-white h-7",
+                              isNotPaidHiresTab && "opacity-40 cursor-not-allowed"
+                            )}
                             value={adminTab === 'fleet' && fleetSubTab === 'payment-list' ? paymentStatusFilter : adminFilters.status}
                             onChange={(e) => {
                               if (adminTab === 'fleet' && fleetSubTab === 'payment-list') {
@@ -5375,7 +5383,11 @@ export default function FleetApp() {
                         <div className="space-y-1">
                           <label className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Vehicle</label>
                           <select
-                            className="w-full input-field py-0 text-[10px] text-white h-7"
+                            disabled={isNotPaidHiresTab}
+                            className={cn(
+                              "w-full input-field py-0 text-[10px] text-white h-7",
+                              isNotPaidHiresTab && "opacity-40 cursor-not-allowed"
+                            )}
                             value={adminFilters.vehicle}
                             onChange={(e) => setAdminFilters({ ...adminFilters, vehicle: e.target.value })}
                           >
@@ -5405,13 +5417,14 @@ export default function FleetApp() {
                   </div>
                   <button
                     onClick={resetAdminFilters}
-                    className="h-7 px-4 mb-0.5 mr-0.5 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500 text-rose-500 hover:text-white transition-all text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-1.5 shrink-0 w-full md:w-auto"
+                    className="h-7 px-4 mb-0.5 mr-0.5 rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white transition-all text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-1.5 shrink-0 w-full md:w-auto cursor-pointer"
                     title="Clear Filters"
                   >
                     <X className="w-3 h-3" /> CLEAR
                   </button>
                 </div>
-              )}
+                  );
+                })()}
             </div>
             {fetchingAdmin && !adminData ? (
               <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6">
@@ -5889,7 +5902,27 @@ export default function FleetApp() {
                               "px-1.5 py-0.2 rounded-full text-[9px] font-bold",
                               fleetSubTab === 'payment-list' ? "bg-slate-950 text-white" : "bg-emerald-500/20 text-emerald-400"
                             )}>
-                              {paymentList.length}
+                              {paymentList.filter((p: any) => String(p.status || 'Submitted').trim().toLowerCase() === 'submitted').length}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFleetSubTab('not-paid-hires')}
+                            className={cn(
+                              "px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+                              fleetSubTab === 'not-paid-hires' ? "bg-emerald-500 text-slate-950 shadow" : "text-slate-400 hover:text-white hover:bg-white/5"
+                            )}
+                          >
+                            Not Paid Hires
+                            <span className={cn(
+                              "px-1.5 py-0.2 rounded-full text-[9px] font-bold",
+                              fleetSubTab === 'not-paid-hires' ? "bg-slate-950 text-white" : "bg-rose-500/20 text-rose-400"
+                            )}>
+                              {(adminData?.tables?.notPaidHires || []).filter((r: any) => {
+                                const k1 = String(r.rf || '').trim().toUpperCase();
+                                const k2 = String(r.tripRef || '').trim().toUpperCase();
+                                return !(k1 && paymentMap.has(k1)) && !(k2 && paymentMap.has(k2));
+                              }).length}
                             </span>
                           </button>
                         </div>
@@ -5968,6 +6001,24 @@ export default function FleetApp() {
                         })()}
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
+                        {fleetSubTab === 'fleet' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotEnteredGarageEndOnly((prev) => !prev);
+                              setAdminPage(1);
+                            }}
+                            className={cn(
+                              "px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer border",
+                              notEnteredGarageEndOnly
+                                ? "bg-amber-500 text-slate-950 border-amber-400 shadow"
+                                : "bg-slate-900/60 text-slate-300 hover:text-white border-white/10 hover:bg-white/5"
+                            )}
+                            title="Filter trips where Garage End is not entered (Hire trips only shown if Lak End Time is exceeded)"
+                          >
+                            Not Entered Garage End
+                          </button>
+                        )}
                         <div className="flex items-center gap-1.5 mr-2 w-80 hidden sm:flex">
                           <div className="relative flex-1">
                             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
@@ -6018,7 +6069,7 @@ export default function FleetApp() {
                           </button>
                         </div>
                         <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full hidden sm:inline-block">
-                          {fleetSubTab === 'payment-list' ? `${filteredPaymentList.length} Records` : `${adminData.tables.fleetData.length} Records`}
+                          {fleetSubTab === 'not-paid-hires' ? `${(adminData?.tables?.notPaidHires || []).filter((r: any) => { const k1 = String(r.rf || '').trim().toUpperCase(); const k2 = String(r.tripRef || '').trim().toUpperCase(); return !(k1 && paymentMap.has(k1)) && !(k2 && paymentMap.has(k2)); }).length} Records` : fleetSubTab === 'payment-list' ? `${filteredPaymentList.length} Records` : `${adminData.tables.fleetData.length} Records`}
                         </span>
                         <button
                           onClick={() => {
@@ -6062,7 +6113,87 @@ export default function FleetApp() {
                         )}
                       </div>
                     </div>
-                    {fleetSubTab === 'payment-list' ? (
+                    {fleetSubTab === 'not-paid-hires' ? (() => {
+                      const notPaidRows = (adminData?.tables?.notPaidHires || []).filter((r: any) => {
+                        const k1 = String(r.rf || '').trim().toUpperCase();
+                        const k2 = String(r.tripRef || '').trim().toUpperCase();
+                        if ((k1 && paymentMap.has(k1)) || (k2 && paymentMap.has(k2))) return false;
+                        if (adminFilters.driver && adminFilters.driver !== 'All') {
+                          if (String(r.driverId || '').trim().toUpperCase() !== String(adminFilters.driver).trim().toUpperCase()) return false;
+                        }
+                        const lakDatePart = String(r.lakEndTime || '').trim().split(' ')[0];
+                        if (adminFilters.startDate && lakDatePart && lakDatePart < adminFilters.startDate) return false;
+                        if (adminFilters.endDate && lakDatePart && lakDatePart > adminFilters.endDate) return false;
+                        if (fleetSearch.trim()) {
+                          const q = fleetSearch.trim().toLowerCase();
+                          return (
+                            String(r.rf || '').toLowerCase().includes(q) ||
+                            String(r.tripRef || '').toLowerCase().includes(q) ||
+                            String(r.driverName || '').toLowerCase().includes(q) ||
+                            String(r.driverId || '').toLowerCase().includes(q) ||
+                            String(r.vehicle || '').toLowerCase().includes(q) ||
+                            String(r.lakEndTime || '').toLowerCase().includes(q)
+                          );
+                        }
+                        return true;
+                      });
+
+                      return (
+                        <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 200px)', height: 'calc(100vh - 200px)' }}>
+                          <table className="w-full text-left relative">
+                            <thead className="sticky top-0 z-20 bg-slate-900 shadow-md">
+                              <tr className="border-b border-white/5 bg-white/[0.02]">
+                                {['FR Ref', 'Trip Ref', 'Lak End Date', 'Driver Code', 'Driver Name', 'Vehicle', 'Final Price'].map((h) => (
+                                  <th key={h} className="py-2.5 px-6 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">
+                                    {h}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5">
+                              {notPaidRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} className="py-16 text-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+                                    {fetchingAdmin ? 'Loading Not Paid Hires...' : 'No Lak End Time exceeded unpaid hires found'}
+                                  </td>
+                                </tr>
+                              ) : (
+                                notPaidRows.map((r: any, idx: number) => {
+                                  const rawPrice = String(r.finalPrice ?? '').trim();
+                                  const numPrice = Number(rawPrice.replace(/[^\d.-]/g, ''));
+                                  const hasPrice = rawPrice !== '' && !isNaN(numPrice);
+                                  return (
+                                    <tr key={r.rf || idx} className="transition-colors hover:bg-white/5">
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-white">
+                                        {r.rf || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-mono text-slate-300">
+                                        {r.tripRef || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-medium text-rose-400">
+                                        {r.lakEndTime || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-mono font-bold text-emerald-400">
+                                        {r.driverId || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap text-white font-medium">
+                                        {r.driverName || r.driverId || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-300 font-medium">
+                                        {r.vehicle || '-'}
+                                      </td>
+                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-emerald-400">
+                                        {hasPrice ? `Rs. ${numPrice.toLocaleString()}` : '-'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    })() : fleetSubTab === 'payment-list' ? (
                       <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 200px)', height: 'calc(100vh - 200px)' }}>
                         <table className="w-full text-left relative">
                           <thead className="sticky top-0 z-20 bg-slate-900 shadow-md">
@@ -6224,7 +6355,7 @@ export default function FleetApp() {
                           <tr className="border-b border-white/5 bg-white/[0.02]">
                             {[
                               'Status', 'STAFF COMMENT', 'FR Ref', 'Purpose', 'Start TS', 'Driver', 'Vehicle Num',
-                              'Garage Start', 'Garage End', 'End TS',
+                              'Garage Start', 'Garage End', 'End TS', 'Lak End Time',
                               'Fuel Cost', 'Fuel Meter', 'Fuel Liters', '2nd Fuel Cost', '2nd Fuel Meter', '2nd Fuel Liters', 'Comments', 'Repair Cost', 'Repair Meter', 'Trip Ref',
                               'SC Due Amount', 'Drv Comms', 'Trip Start Meter',
                               'Trip End Meter', 'Pkg Balance Mileage', 'Loss (Start)',
@@ -6314,7 +6445,7 @@ export default function FleetApp() {
                                 key={i}
                                 className="transition-colors group hover:bg-white/5"
                               >
-                                {[0, 'staff_comment', 1, 5, 2, 3, 4, 6, 8, 7, 9, 'fuel_meter', 'fuel_liters', 24, 25, 26, 10, 11, 'repair_meter', 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 28, 32].map((idx) => {
+                                {[0, 'staff_comment', 1, 5, 2, 3, 4, 6, 8, 7, 'lak_end_time', 9, 'fuel_meter', 'fuel_liters', 24, 25, 26, 10, 11, 'repair_meter', 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 28, 32].map((idx) => {
                                   const cellTooltip = (hasMismatch && idx === 6)
                                     ? `${mismatch} km mismatch with the last trip for this vehicle`
                                     : idx === 'staff_comment'
@@ -6370,6 +6501,20 @@ export default function FleetApp() {
                                           })()}
                                           {!/^\d{1,2}\/\d{1,2}\/\d{4}/.test(String(t.values[27] || "").trim()) && t.values[27] && <Edit className="w-3 h-3 text-emerald-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
                                         </div>
+                                      ) : idx === 'lak_end_time' ? (
+                                        <span className="text-slate-200 font-medium">
+                                          {(() => {
+                                            if (t.lakEndTime) return t.lakEndTime;
+                                            const tripBookingRef = String(t.values?.[12] || '').trim().toUpperCase();
+                                            const lakMatch = tripBookingRef && Array.isArray(reportLakMobileData)
+                                              ? reportLakMobileData.find((b: any) => String(b?.id ?? '').trim().toUpperCase() === tripBookingRef)
+                                              : null;
+                                            const rawDt = lakMatch?.estimatedCompletedAt || lakMatch?.completedAt;
+                                            if (!rawDt) return '-';
+                                            const parts = String(rawDt).trim().split('T');
+                                            return parts.length === 2 ? `${parts[0]} ${parts[1].substring(0, 5)}` : String(rawDt);
+                                          })()}
+                                        </span>
                                       ) : idx === 'repair_meter' ? (
                                         <span className="text-white">
                                           {t.repairMeter || t.values[35] || (t.values[5] === 'Repair' ? (t.values[6] || t.values[8] || '-') : '-')}

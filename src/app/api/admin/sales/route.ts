@@ -32,8 +32,20 @@ function isLakBookingCredit(b: any): boolean {
   );
 }
 
-async function fetchLakMobileCreditRefSet(tripsForPage: any[]): Promise<Set<string>> {
-  const creditSet = new Set<string>();
+function formatLakEndTime(dt?: string | null): string {
+  if (!dt) return "";
+  const str = String(dt).trim();
+  const parts = str.split("T");
+  if (parts.length === 2) {
+    return `${parts[0]} ${parts[1].substring(0, 5)}`;
+  }
+  return str;
+}
+
+async function fetchLakMobileMetaMap(
+  tripsForPage: any[]
+): Promise<Map<string, { isCredit: boolean; endTime: string }>> {
+  const metaMap = new Map<string, { isCredit: boolean; endTime: string }>();
   try {
     const hireRefs = Array.from(
       new Set(
@@ -43,7 +55,7 @@ async function fetchLakMobileCreditRefSet(tripsForPage: any[]): Promise<Set<stri
           .filter(Boolean)
       )
     );
-    if (hireRefs.length === 0) return creditSet;
+    if (hireRefs.length === 0) return metaMap;
 
     const now = new Date();
     let minTime = now.getTime() - 60 * 24 * 60 * 60 * 1000;
@@ -89,9 +101,10 @@ async function fetchLakMobileCreditRefSet(tripsForPage: any[]): Promise<Set<stri
         const idStr = String(b?.id ?? "").trim().toUpperCase();
         if (!idStr) return;
         seenIds.add(idStr);
-        if (isLakBookingCredit(b)) {
-          creditSet.add(idStr);
-        }
+        metaMap.set(idStr, {
+          isCredit: isLakBookingCredit(b),
+          endTime: formatLakEndTime(b?.estimatedCompletedAt || b?.completedAt),
+        });
       });
     }
 
@@ -111,8 +124,12 @@ async function fetchLakMobileCreditRefSet(tripsForPage: any[]): Promise<Set<stri
             });
             if (!detRes.ok) return;
             const detData = await detRes.json().catch(() => null);
-            if (isLakBookingCredit(detData?.dataBundle)) {
-              creditSet.add(ref);
+            const b = detData?.dataBundle;
+            if (b) {
+              metaMap.set(ref, {
+                isCredit: isLakBookingCredit(b),
+                endTime: formatLakEndTime(b?.estimatedCompletedAt || b?.completedAt),
+              });
             }
           } catch {
             // Ignore individual booking lookup failures
@@ -121,9 +138,9 @@ async function fetchLakMobileCreditRefSet(tripsForPage: any[]): Promise<Set<stri
       );
     }
   } catch (err) {
-    console.error("Error fetching Lak Mobile bookings for credit hire check:", err);
+    console.error("Error fetching Lak Mobile bookings metadata:", err);
   }
-  return creditSet;
+  return metaMap;
 }
 
 export async function GET(request: Request) {
@@ -135,6 +152,7 @@ export async function GET(request: Request) {
   const vehicleFilter = searchParams.get("vehicle");
   const driverFilter = searchParams.get("driver");
   const search = searchParams.get("search");
+  const notEnteredGarageEnd = searchParams.get("notEnteredGarageEnd") === "true";
 
   try {
     await dbConnect();
@@ -219,6 +237,17 @@ export async function GET(request: Request) {
       fleetAnd.push({ $or: searchConditions });
     }
 
+    if (notEnteredGarageEnd) {
+      fleetAnd.push({
+        $or: [
+          { "rawValues.8": { $exists: false } },
+          { "rawValues.8": null },
+          { "rawValues.8": "" },
+          { "rawValues.8": "-" }
+        ]
+      });
+    }
+
     if (fleetAnd.length > 0) {
       fleetQuery.$and = fleetAnd;
     }
@@ -230,8 +259,8 @@ export async function GET(request: Request) {
 
     // Run parallel queries to optimize performance
     const [
-      totalItems,
-      tripsForPage,
+      rawTotalItems,
+      rawTripsForPage,
       recentTripsRaw,
       kpiAggregation,
       chartsAggregation,
@@ -242,8 +271,10 @@ export async function GET(request: Request) {
       allTripsRaw,
       allBankReceipts
     ] = await Promise.all([
-      Trip.countDocuments(fleetQuery),
-      Trip.find(fleetQuery, { 'images.dataUrl': 0 }).sort({ timestamp: -1 }).skip(skip).limit(limit).lean(),
+      notEnteredGarageEnd ? Promise.resolve(0) : Trip.countDocuments(fleetQuery),
+      notEnteredGarageEnd
+        ? Trip.find(fleetQuery, { 'images.dataUrl': 0 }).sort({ timestamp: -1 }).lean()
+        : Trip.find(fleetQuery, { 'images.dataUrl': 0 }).sort({ timestamp: -1 }).skip(skip).limit(limit).lean(),
       Trip.find(query, { images: 0, rawValues: 0 }).sort({ timestamp: -1 }).limit(10).lean(),
       Trip.aggregate([
         { $match: query },
@@ -328,7 +359,7 @@ export async function GET(request: Request) {
       Trip.distinct("driverId"),
       User.find({}, { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }).lean(),
       SheetMetadata.findOne({ key: "added_vehicles" }).lean(),
-      Trip.find(query, { rawValues: 1, vehicle: 1, status: 1, finalPrice: 1, purpose: 1 }).lean(),
+      Trip.find(query, { reference: 1, driverId: 1, paymentStatus: 1, rawValues: 1, vehicle: 1, status: 1, finalPrice: 1, purpose: 1 }).lean(),
       BankReceipt.find({}, { reference: 1, tripRef: 1, status: 1, receiptValue: 1, imageName: 1 }).lean().catch(() => [])
     ]);
 
@@ -504,7 +535,43 @@ export async function GET(request: Request) {
       if (br.tripRef) bankReceiptMap.set(String(br.tripRef).trim().toUpperCase(), br);
     });
 
-    const lakCreditRefSet = await fetchLakMobileCreditRefSet(tripsForPage);
+    const lakMetaMap = await fetchLakMobileMetaMap(rawTripsForPage);
+
+    const nowColomboForFilter = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Colombo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+      .format(new Date())
+      .replace("T", " ")
+      .slice(0, 16);
+
+    let totalItems = rawTotalItems;
+    let tripsForPage = rawTripsForPage;
+    if (notEnteredGarageEnd) {
+      const filteredNoGarageEnd = (rawTripsForPage || []).filter((trip: any) => {
+        const gEnd = trip.rawValues?.[8];
+        const gEndStr = gEnd === undefined || gEnd === null ? "" : String(gEnd).trim();
+        if (gEndStr !== "" && gEndStr !== "-") return false;
+
+        const purposeStr = String(trip.purpose || trip.rawValues?.[5] || "").trim();
+        if (purposeStr === "Hire") {
+          const tripRefUpper = String(trip.rawValues?.[12] || "").trim().toUpperCase();
+          const lakMeta = tripRefUpper ? lakMetaMap.get(tripRefUpper) : undefined;
+          if (!lakMeta || !lakMeta.endTime) return false;
+          const endTimeNorm = lakMeta.endTime.trim().slice(0, 16);
+          if (!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(endTimeNorm)) return false;
+          return endTimeNorm < nowColomboForFilter;
+        }
+        return true;
+      });
+      totalItems = filteredNoGarageEnd.length;
+      tripsForPage = filteredNoGarageEnd.slice(skip, skip + limit);
+    }
 
     // Format Fleet Data for the current page
     const fleetData = tripsForPage.map((trip: any) => {
@@ -512,7 +579,8 @@ export async function GET(request: Request) {
         bankReceiptMap.get(String(trip.rawValues?.[12] || '').trim().toUpperCase());
       const tripRefUpper = String(trip.rawValues?.[12] || '').trim().toUpperCase();
       const isHire = String(trip.purpose || trip.rawValues?.[5] || '').trim() === 'Hire';
-      const isCreditHire = isHire && Boolean(tripRefUpper && lakCreditRefSet.has(tripRefUpper));
+      const lakMeta = isHire && tripRefUpper ? lakMetaMap.get(tripRefUpper) : undefined;
+      const isCreditHire = Boolean(lakMeta?.isCredit);
       return {
       rf: trip.reference,
       date: trip.rawValues?.[7] || trip.timestamp,
@@ -522,6 +590,7 @@ export async function GET(request: Request) {
       status: trip.status,
       paymentType: isCreditHire ? 'credit' : (accountTypeMap.get(String(trip.rawValues?.[12] || '').trim()) || 'cash'),
       isCreditHire,
+      lakEndTime: lakMeta?.endTime || '',
       repairMeter: trip.repairMeter || trip.rawValues?.[35] || '',
       values: trip.rawValues || [],
       images: (trip.images || []).map((img: any) => ({ name: img.name, id: img._id })),
@@ -563,6 +632,64 @@ export async function GET(request: Request) {
         status: u.status || 'Active'
       };
     });
+
+    // Format Not Paid Hires (Lak End Time exceeded & no payment slip submitted)
+    const nowColomboStr = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Colombo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+      .format(new Date())
+      .replace("T", " ")
+      .slice(0, 16);
+
+    const notPaidHires = (allTripsRaw || [])
+      .reduce((acc: any[], trip: any) => {
+        const purposeStr = String(trip.purpose || trip.rawValues?.[5] || "").trim();
+        if (purposeStr !== "Hire") return acc;
+
+        const statusStr = String(trip.rawValues?.[0] || trip.status || "").toLowerCase();
+        if (statusStr.includes("cancel")) return acc;
+
+        const frRef = String(trip.reference || trip.rawValues?.[1] || "").trim();
+        const refUpper = frRef.toUpperCase();
+        const tripRefRaw = String(trip.rawValues?.[12] || "").trim();
+        const tripRefUpper = tripRefRaw.toUpperCase();
+
+        const matchedReceipt =
+          (refUpper && bankReceiptMap.get(refUpper)) ||
+          (tripRefUpper && bankReceiptMap.get(tripRefUpper));
+        if (matchedReceipt || trip.paymentStatus) return acc;
+
+        const lakMeta = tripRefUpper ? lakMetaMap.get(tripRefUpper) : undefined;
+        if (!lakMeta || !lakMeta.endTime) return acc;
+
+        const isCredit =
+          Boolean(lakMeta.isCredit) ||
+          String(accountTypeMap.get(tripRefRaw) || "").trim().toLowerCase() === "credit";
+        if (isCredit) return acc;
+
+        const endTimeNormalized = lakMeta.endTime.trim().slice(0, 16);
+        if (!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(endTimeNormalized)) return acc;
+        if (endTimeNormalized >= nowColomboStr) return acc;
+
+        const drvId = String(trip.driverId || trip.rawValues?.[3] || "").trim();
+        acc.push({
+          rf: frRef,
+          tripRef: tripRefRaw,
+          lakEndTime: lakMeta.endTime,
+          driverId: drvId,
+          driverName: driverNames[drvId] || driverNames[drvId.toUpperCase()] || drvId || "-",
+          vehicle: String(trip.vehicle || trip.rawValues?.[4] || "-").trim(),
+          finalPrice: trip.rawValues?.[23] ?? trip.finalPrice ?? "",
+        });
+        return acc;
+      }, [])
+      .sort((a: any, b: any) => String(b.lakEndTime || "").localeCompare(String(a.lakEndTime || "")));
 
     const salaryMap = new Map();
     (allTripsRaw || []).forEach((t: any) => {
@@ -684,6 +811,7 @@ export async function GET(request: Request) {
         topDrivers: driverSales.slice(0, 10),
         recentTrips,
         fleetData,
+        notPaidHires,
         driversList,
         salaryData: filteredSalaryData
       },
