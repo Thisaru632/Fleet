@@ -246,6 +246,10 @@ export async function GET(request: Request) {
           { "rawValues.8": "-" }
         ]
       });
+      fleetAnd.push({
+        status: { $not: /cancel/i },
+        "rawValues.0": { $not: /cancel/i }
+      });
     }
 
     if (fleetAnd.length > 0) {
@@ -554,6 +558,9 @@ export async function GET(request: Request) {
     let tripsForPage = rawTripsForPage;
     if (notEnteredGarageEnd) {
       const filteredNoGarageEnd = (rawTripsForPage || []).filter((trip: any) => {
+        const statusStr = String(trip.rawValues?.[0] || trip.status || "").toLowerCase();
+        if (statusStr.includes("cancel")) return false;
+
         const gEnd = trip.rawValues?.[8];
         const gEndStr = gEnd === undefined || gEnd === null ? "" : String(gEnd).trim();
         if (gEndStr !== "" && gEndStr !== "-") return false;
