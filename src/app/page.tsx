@@ -409,6 +409,7 @@ export default function FleetApp() {
   const [showAdminMobileMenu, setShowAdminMobileMenu] = useState(false);
   const [reportCategory, setReportCategory] = useState<'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing' | 'Daily Report'>('Credit');
   const [showSidebarReportCategories, setShowSidebarReportCategories] = useState(false);
+  const [adminSidebarCollapsed, setAdminSidebarCollapsed] = useState(false);
   const [dailyReportPaymentFilter, setDailyReportPaymentFilter] = useState<'All' | 'Cash' | 'Credit'>('All');
   const [reportStartDate, setReportStartDate] = useState(() => {
     const today = new Date();
@@ -3764,6 +3765,146 @@ export default function FleetApp() {
     setTimeout(() => setAlert(null), 3000);
   };
 
+  const renderAdminSidebarNav = (closeOnSelect: boolean, isCollapsed = false) => {
+    const navItems = [
+      { id: 'overview', label: 'Overview', icon: Activity },
+      { id: 'trips', label: 'Income Summary', icon: History },
+      { id: 'rankings', label: 'Rankings', icon: Users },
+      { id: 'fleet', label: 'Fleet Data', icon: Database },
+      {
+        id: 'messages',
+        label: 'Messages',
+        icon: MessageSquare,
+        badge: messagesData?.messages?.some(
+          (m: any) => !m.isRead && !(m.sender === 'Admin' || (!m.sender && !m.driverName && !m.phoneNumber))
+        ),
+      },
+      { id: 'accounts', label: 'Account Sheet', icon: IdCard },
+      { id: 'lak-mobile', label: 'Lak Mobile', icon: Car },
+      { id: 'driver-manage', label: 'Driver Manage', icon: Users },
+      { id: 'commission', label: 'Vehicle & Commissions', icon: Activity },
+      { id: 'report', label: 'Reports', icon: ClipboardCheck },
+      { id: 'salary', label: 'Salary', icon: Wallet },
+    ];
+
+    const reportCategories: Array<{
+      value: 'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing' | 'Daily Report';
+      label: string;
+    }> = [
+      { value: 'Credit', label: 'Credit Report' },
+      { value: 'Invoice', label: 'Invoice Report' },
+      { value: 'Recent Trips', label: 'Recent Trips' },
+      { value: 'Tank wise fuel analyzing', label: 'Tank wise fuel analyzing' },
+      { value: 'Daily Report', label: 'Daily Report' },
+    ];
+
+    return (
+      <div className="space-y-0.5">
+        {navItems.map((item) => {
+          const ItemIcon = item.icon;
+          const isActive = adminTab === item.id;
+          if (item.id === 'report') {
+            const isExpanded = !isCollapsed && (showSidebarReportCategories || isActive);
+            return (
+              <div key={item.id} className="space-y-0.5">
+                <button
+                  type="button"
+                  title={isCollapsed ? item.label : undefined}
+                  onClick={() => {
+                    if (isCollapsed) {
+                      setAdminSidebarCollapsed(false);
+                      setShowSidebarReportCategories(true);
+                    } else {
+                      setShowSidebarReportCategories((prev) => !prev);
+                    }
+                  }}
+                  className={cn(
+                    "w-full flex items-center rounded-lg text-[11px] font-bold tracking-wide transition-all border cursor-pointer",
+                    isCollapsed ? "justify-center p-1.5" : "justify-between px-2.5 py-1.5",
+                    isActive
+                      ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                      : "bg-transparent text-slate-300 hover:bg-white/5 hover:text-white border-transparent"
+                  )}
+                >
+                  <div className={cn("flex items-center", isCollapsed ? "justify-center" : "gap-2")}>
+                    <ItemIcon className={cn("w-3.5 h-3.5 shrink-0", isActive ? "text-emerald-400" : "text-slate-400")} />
+                    {!isCollapsed && <span>{item.label}</span>}
+                  </div>
+                  {!isCollapsed && <ChevronDown className={cn("w-3 h-3 transition-transform", isExpanded ? "rotate-180" : "")} />}
+                </button>
+                {isExpanded && (
+                  <div className="pl-4 space-y-0.5">
+                    {reportCategories.map((cat) => {
+                      const isCatActive = isActive && reportCategory === cat.value;
+                      return (
+                        <button
+                          key={cat.value}
+                          type="button"
+                          onClick={() => {
+                            if (cat.value === 'Daily Report') {
+                              if (closeOnSelect) setShowAdminMobileMenu(false);
+                              router.push('/dailyreport');
+                              return;
+                            }
+                            setReportCategory(cat.value);
+                            setAdminTab('report');
+                            setShowSidebarReportCategories(true);
+                            if (closeOnSelect) setShowAdminMobileMenu(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[10px] font-semibold tracking-wide transition-all border text-left cursor-pointer",
+                            isCatActive
+                              ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                              : "bg-transparent text-slate-400 hover:text-white hover:bg-white/5 border-transparent"
+                          )}
+                        >
+                          <span className={cn("w-1 h-1 rounded-full shrink-0", isCatActive ? "bg-emerald-400" : "bg-slate-600")} />
+                          <span>{cat.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              title={isCollapsed ? item.label : undefined}
+              onClick={() => {
+                setAdminTab(item.id as any);
+                if (closeOnSelect) setShowAdminMobileMenu(false);
+              }}
+              className={cn(
+                "relative w-full flex items-center rounded-lg text-[11px] font-bold tracking-wide transition-all border cursor-pointer",
+                isCollapsed ? "justify-center p-1.5" : "justify-between px-2.5 py-1.5",
+                isActive
+                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                  : "bg-transparent text-slate-300 hover:bg-white/5 hover:text-white border-transparent"
+              )}
+            >
+              <div className={cn("flex items-center", isCollapsed ? "justify-center" : "gap-2")}>
+                <ItemIcon className={cn("w-3.5 h-3.5 shrink-0", isActive ? "text-emerald-400" : "text-slate-400")} />
+                {!isCollapsed && <span>{item.label}</span>}
+              </div>
+              {item.badge && (
+                <span
+                  className={cn(
+                    "w-2 h-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]",
+                    isCollapsed && "absolute top-1.5 right-1.5"
+                  )}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   if (!user) return <LoginModal onLogin={(u) => { setUser(u); fetchInitialData(u[0]); }} />;
 
   return (
@@ -3808,8 +3949,9 @@ export default function FleetApp() {
         <div className="fixed inset-0 bg-[#f4f7f9] z-[-1] md:hidden" />
       )}
 
-      <main className={cn("container mx-auto px-4 py-8", stage === 'admin' ? "max-w-full pb-0" : "max-w-xl", stage !== 'admin' && "max-w-full md:max-w-xl p-0 md:p-4")}>
-        {/* Desktop Header */}
+      <main className={cn("container mx-auto px-4 py-8", stage === 'admin' ? "max-w-full p-0 pb-0" : "max-w-xl", stage !== 'admin' && "max-w-full md:max-w-xl p-0 md:p-4")}>
+        {/* Desktop Header (non-admin stages) */}
+        {stage !== 'admin' && (
         <div className="hidden md:flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
           <div className="flex items-center gap-3">
             <img src="/logo.jpg" alt="Logo" className="h-12 w-auto object-contain rounded-md" />
@@ -3818,29 +3960,8 @@ export default function FleetApp() {
             </h1>
           </div>
 
-          {stage === 'admin' && (
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-                <TrendingUp className="w-4 h-4 text-emerald-500" />
-              </div>
-              <div>
-                <h2 className="text-base font-black text-white uppercase tracking-tight">
-                  {adminTab === 'overview' ? 'Sales Dashboard' :
-                    adminTab === 'trips' ? 'Income Summary' :
-                      adminTab === 'rankings' ? 'Rankings' :
-                        adminTab === 'fleet' ? 'Fleet Data' :
-                          adminTab === 'messages' ? 'Messages' :
-                            adminTab === 'accounts' ? 'Account Sheet' :
-                              adminTab === 'vehicles' ? 'Vehicles' :
-                                adminTab === 'driver-manage' ? 'Driver Manage' :
-                                  adminTab === 'report' ? 'Reports Dashboard' :
-                                    adminTab === 'salary' ? 'Driver Salary' : adminTab === 'lak-mobile' ? 'Lak Mobile' : 'Admin Control Panel'}
-                </h2>
-                <p className="text-[8px] text-emerald-500/60 font-black tracking-widest uppercase mt-0.5">Admin Control Panel</p>
-              </div>
-            </div>
-          )}
         </div>
+        )}
 
         {/* Refresh Popup Modal */}
         <AnimatePresence>
@@ -3914,112 +4035,8 @@ export default function FleetApp() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 max-h-[65vh] overflow-y-auto pr-1">
-                    {[
-                      { id: 'overview', label: 'OVERVIEW', icon: Activity },
-                      { id: 'trips', label: 'INCOME SUMMARY', icon: History },
-                      { id: 'rankings', label: 'RANKINGS', icon: Users },
-                      { id: 'fleet', label: 'FLEET DATA', icon: Database },
-                      { id: 'messages', label: 'MESSAGES', icon: MessageSquare, badge: messagesData?.messages?.some((m: any) => !m.isRead && !(m.sender === 'Admin' || (!m.sender && !m.driverName && !m.phoneNumber))) },
-                      { id: 'accounts', label: 'ACCOUNT SHEET', icon: IdCard },
-
-                      { id: 'lak-mobile', label: 'LAK MOBILE', icon: Car },
-                      { id: 'driver-manage', label: 'DRIVER MANAGE', icon: Users },
-                      { id: 'commission', label: 'VEHICLE & COMMISSIONS', icon: Activity },
-                      { id: 'report', label: 'REPORTS', icon: ClipboardCheck },
-                      { id: 'salary', label: 'SALARY', icon: Wallet },
-                    ].map((item) => {
-                      const ItemIcon = item.icon;
-                      const isActive = adminTab === item.id;
-                      if (item.id === 'report') {
-                        const isExpanded = showSidebarReportCategories || isActive;
-                        const reportCategories: Array<{ value: 'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing' | 'Daily Report'; label: string }> = [
-                          { value: 'Credit', label: 'Credit Report' },
-                          { value: 'Invoice', label: 'Invoice Report' },
-                          { value: 'Recent Trips', label: 'Recent Trips' },
-                          { value: 'Tank wise fuel analyzing', label: 'Tank wise fuel analyzing' },
-                          { value: 'Daily Report', label: 'Daily Report' },
-                        ];
-                        return (
-                          <div key={item.id} className="space-y-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setShowSidebarReportCategories((prev) => !prev)}
-                              className={cn(
-                                "w-full flex items-center justify-between p-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all border",
-                                isActive
-                                  ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20"
-                                  : "bg-white/5 text-slate-300 hover:bg-white/10 border-white/5"
-                              )}
-                            >
-                              <div className="flex items-center gap-3">
-                                <ItemIcon className={cn("w-4 h-4", isActive ? "text-slate-950" : "text-emerald-400")} />
-                                <span>{item.label}</span>
-                              </div>
-                              <ChevronDown className={cn("w-4 h-4 transition-transform", isExpanded ? "rotate-180" : "")} />
-                            </button>
-                            {isExpanded && (
-                              <div className="pl-4 space-y-1">
-                                {reportCategories.map((cat) => {
-                                  const isCatActive = isActive && reportCategory === cat.value;
-                                  return (
-                                    <button
-                                      key={cat.value}
-                                      type="button"
-                                      onClick={() => {
-                                        if (cat.value === 'Daily Report') {
-                                          setShowAdminMobileMenu(false);
-                                          router.push('/dailyreport');
-                                          return;
-                                        }
-                                        setReportCategory(cat.value);
-                                        setAdminTab('report');
-                                        setShowSidebarReportCategories(true);
-                                        setShowAdminMobileMenu(false);
-                                      }}
-                                      className={cn(
-                                        "w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[11px] font-bold tracking-wide transition-all border text-left",
-                                        isCatActive
-                                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                                          : "bg-white/[0.03] text-slate-300 hover:bg-white/10 border-white/5"
-                                      )}
-                                    >
-                                      <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isCatActive ? "bg-emerald-400" : "bg-slate-500")} />
-                                      <span>{cat.label}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setAdminTab(item.id as any);
-                            setShowAdminMobileMenu(false);
-                          }}
-                          className={cn(
-                            "w-full flex items-center justify-between p-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all border",
-                            isActive
-                              ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20"
-                              : "bg-white/5 text-slate-300 hover:bg-white/10 border-white/5"
-                          )}
-                        >
-                          <div className="flex items-center gap-3">
-                            <ItemIcon className={cn("w-4 h-4", isActive ? "text-slate-950" : "text-emerald-400")} />
-                            <span>{item.label}</span>
-                          </div>
-                          {item.badge && (
-                            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
-                          )}
-                        </button>
-                      );
-                    })}
+                  <div className="max-h-[65vh] overflow-y-auto pr-1">
+                    {renderAdminSidebarNav(true)}
                   </div>
                 </div>
 
@@ -5484,20 +5501,103 @@ export default function FleetApp() {
         )}
 
         {stage === 'admin' && (
-          <div className="space-y-8 pb-0">
-            {/* Mobile Burger Bar Header & Filters */}
-            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-2 bg-slate-900/90 backdrop-blur-md rounded-2xl border border-white/10 w-full mb-1">
-              <button
-                type="button"
-                onClick={() => setShowAdminMobileMenu(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500 text-slate-950 hover:bg-emerald-400 rounded-xl text-xs font-black tracking-wider uppercase transition-all shadow-lg shadow-emerald-500/20 active:scale-95 shrink-0 self-start lg:self-center"
-              >
-                <Menu className="w-4 h-4" />
-                <span>MENU</span>
-              </button>
+          <div className="min-h-screen">
+            {/* Persistent Left Sidebar (Desktop) */}
+            <aside
+              className={cn(
+                "hidden lg:flex fixed top-0 left-0 bottom-0 z-[90] bg-slate-900 border-r border-white/10 flex-col justify-between transition-all duration-200",
+                adminSidebarCollapsed ? "w-12" : "w-52"
+              )}
+            >
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className={cn("h-11 border-b border-white/10 flex items-center shrink-0", adminSidebarCollapsed ? "justify-center px-1" : "justify-between px-3")}>
+                  {!adminSidebarCollapsed && <span className="text-xs font-black text-white tracking-tight">Admin Portal</span>}
+                  <button
+                    type="button"
+                    onClick={() => setAdminSidebarCollapsed((prev) => !prev)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    title={adminSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+                  >
+                    {adminSidebarCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <div className={cn("flex-1 overflow-y-auto custom-scrollbar", adminSidebarCollapsed ? "p-1.5" : "p-2")}>
+                  {renderAdminSidebarNav(false, adminSidebarCollapsed)}
+                </div>
+              </div>
+
+              <div className={cn("border-t border-white/10 shrink-0", adminSidebarCollapsed ? "p-1.5" : "p-2")}>
+                <button
+                  type="button"
+                  title={adminSidebarCollapsed ? "Logout" : undefined}
+                  onClick={() => {
+                    setAlert(null);
+                    setStage('dashboard');
+                  }}
+                  className={cn(
+                    "w-full py-1.5 rounded-lg text-[11px] font-bold text-slate-300 hover:bg-red-500/15 hover:text-red-400 flex items-center transition-all cursor-pointer",
+                    adminSidebarCollapsed ? "justify-center px-1.5" : "gap-2 px-2.5"
+                  )}
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  {!adminSidebarCollapsed && <span>Logout</span>}
+                </button>
+              </div>
+            </aside>
+
+            {/* Right Main Column */}
+            <div className={cn("min-h-screen transition-all duration-200 flex flex-col", adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52")}>
+              {/* Top Header Bar */}
+              <header className="sticky top-0 z-40 h-11 px-3 bg-slate-900/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminMobileMenu(true)}
+                    className="lg:hidden p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all cursor-pointer shrink-0"
+                    title="Open Menu"
+                  >
+                    <Menu className="w-3.5 h-3.5" />
+                  </button>
+                  <img src="/logo.jpg" alt="Logo" className="h-6 w-auto object-contain rounded shrink-0" />
+                  <h1 className="text-xs sm:text-sm font-black tracking-tight text-white uppercase truncate">
+                    YSM FLEET MANAGEMENT
+                  </h1>
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300 shrink-0">
+                    <TrendingUp className="w-3 h-3 text-emerald-400" />
+                    {adminTab === 'overview' ? 'Sales Dashboard' :
+                      adminTab === 'trips' ? 'Income Summary' :
+                        adminTab === 'rankings' ? 'Rankings' :
+                          adminTab === 'fleet' ? 'Fleet Data' :
+                            adminTab === 'messages' ? 'Messages' :
+                              adminTab === 'accounts' ? 'Account Sheet' :
+                                adminTab === 'vehicles' ? 'Vehicles' :
+                                  adminTab === 'driver-manage' ? 'Driver Manage' :
+                                    adminTab === 'commission' ? 'Vehicle & Commissions' :
+                                      adminTab === 'report' ? 'Reports Dashboard' :
+                                        adminTab === 'salary' ? 'Driver Salary' : adminTab === 'lak-mobile' ? 'Lak Mobile' : 'Admin Control Panel'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="hidden sm:block text-right leading-tight">
+                    <p className="text-[11px] font-bold text-white">{(Array.isArray(user) ? (user[4] || user[0]) : 'Admin')}</p>
+                    <p className="text-[9px] text-slate-400">@{(Array.isArray(user) ? user[0] : 'admin')}</p>
+                  </div>
+                  <div className="w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] flex items-center justify-center uppercase shadow-sm">
+                    {String(Array.isArray(user) ? (user[4] || user[0] || 'A') : 'A').charAt(0)}
+                  </div>
+                </div>
+              </header>
+
+              {/* Main Admin Content */}
+              <div className="p-3 md:p-4 space-y-3 flex-1">
+                {/* Filter Bar */}
+                {(adminTab === 'fleet' || adminTab === 'accounts' || adminTab === 'salary' || adminTab === 'report') && (
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-2 bg-slate-900/90 backdrop-blur-md rounded-2xl border border-white/10 w-full">
 
               {/* Filters */}
-              {adminTab !== 'overview' && adminTab !== 'vehicles' && adminTab !== 'driver-manage' && adminTab !== 'trips' && adminTab !== 'rankings' && adminTab !== 'messages' && adminTab !== 'commission' && adminTab !== 'report' && adminTab !== 'lak-mobile' && (() => {
+              {adminTab !== 'report' && (() => {
                   const isNotPaidHiresTab = adminTab === 'fleet' && fleetSubTab === 'not-paid-hires';
                   return (
                 <div className="flex flex-col md:flex-row items-end gap-2 flex-1 w-full">
@@ -5778,7 +5878,8 @@ export default function FleetApp() {
                     </div>
                 </div>
               )}
-            </div>
+                </div>
+                )}
             {fetchingAdmin && !adminData ? (
               <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6">
                 <div className="relative">
@@ -9152,6 +9253,8 @@ export default function FleetApp() {
                 </AnimatePresence>
               </>
             )}
+              </div>
+            </div>
           </div>
         )}
 
