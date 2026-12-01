@@ -44,6 +44,7 @@ import {
   Upload,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Filter,
   Trash2,
   Edit,
@@ -404,7 +405,9 @@ export default function FleetApp() {
   const [recentTripsFilter, setRecentTripsFilter] = useState('All');
   const [adminTab, setAdminTab] = useState<'overview' | 'trips' | 'rankings' | 'fleet' | 'messages' | 'accounts' | 'vehicles' | 'driver-manage' | 'commission' | 'report' | 'salary' | 'lak-mobile'>('overview');
   const [showAdminMobileMenu, setShowAdminMobileMenu] = useState(false);
-  const [reportCategory, setReportCategory] = useState<'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing'>('Credit');
+  const [reportCategory, setReportCategory] = useState<'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing' | 'Daily Report'>('Credit');
+  const [showSidebarReportCategories, setShowSidebarReportCategories] = useState(false);
+  const [dailyReportPaymentFilter, setDailyReportPaymentFilter] = useState<'All' | 'Cash' | 'Credit'>('All');
   const [reportStartDate, setReportStartDate] = useState(() => {
     const today = new Date();
     const y = today.getFullYear();
@@ -726,24 +729,29 @@ export default function FleetApp() {
   }, [adminTab]);
 
   useEffect(() => {
-    if (adminTab === 'report' && (reportCategory === 'Recent Trips' || reportCategory === 'Tank wise fuel analyzing')) {
+    if (adminTab === 'report' && (reportCategory === 'Recent Trips' || reportCategory === 'Tank wise fuel analyzing' || reportCategory === 'Daily Report')) {
+      if (reportCategory === 'Daily Report') {
+        fetchPaymentList();
+      }
       let isCancelled = false;
       setFetchingReportData(true);
       const params = new URLSearchParams({ page: '1', limit: '5000' });
-      if (reportStartDate) {
-        const dObj = new Date(`${reportStartDate}T00:00:00`);
-        if (!isNaN(dObj.getTime())) {
-          dObj.setDate(dObj.getDate() - 60);
-          const y = dObj.getFullYear();
-          const m = String(dObj.getMonth() + 1).padStart(2, '0');
-          const d = String(dObj.getDate()).padStart(2, '0');
-          params.set('startDate', `${y}-${m}-${d}`);
-        } else {
-          params.set('startDate', reportStartDate);
+      if (reportCategory !== 'Daily Report') {
+        if (reportStartDate) {
+          const dObj = new Date(`${reportStartDate}T00:00:00`);
+          if (!isNaN(dObj.getTime())) {
+            dObj.setDate(dObj.getDate() - 60);
+            const y = dObj.getFullYear();
+            const m = String(dObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dObj.getDate()).padStart(2, '0');
+            params.set('startDate', `${y}-${m}-${d}`);
+          } else {
+            params.set('startDate', reportStartDate);
+          }
         }
-      }
-      if (reportEndDate) {
-        params.set('endDate', reportEndDate);
+        if (reportEndDate) {
+          params.set('endDate', reportEndDate);
+        }
       }
       fetch(`/api/admin/sales?${params.toString()}`)
         .then(safeJson)
@@ -3324,6 +3332,121 @@ export default function FleetApp() {
     );
   }
 
+  const getDailyReportRows = () => {
+    const nowMs = Date.now();
+    const fleetRows = reportFleetData?.tables?.fleetData || [];
+    const drvNamesMap = reportFleetData?.driverNames || adminData?.driverNames || {};
+
+    return fleetRows
+      .reduce((acc: any[], t: any) => {
+        const purposeStr = String(t.purpose || t.values?.[5] || '').trim();
+        if (purposeStr !== 'Hire') return acc;
+
+        const statusStr = String(t.values?.[0] || t.status || '').toLowerCase();
+        if (statusStr.includes('cancel')) return acc;
+
+        if (dailyReportPaymentFilter === 'Credit' && !t.isCreditHire) return acc;
+        if (dailyReportPaymentFilter === 'Cash' && t.isCreditHire) return acc;
+
+        const lakEndTime = String(t.lakEndTime || '').trim();
+        const lakEndNorm = lakEndTime.slice(0, 16);
+        if (!/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(lakEndNorm)) return acc;
+
+        const [lakDate, lakTime] = lakEndNorm.split(/\s+/);
+        const lakEndMs = new Date(`${lakDate}T${lakTime}:00+05:30`).getTime();
+        if (isNaN(lakEndMs) || lakEndMs >= nowMs) return acc;
+        if (reportStartDate && lakDate < reportStartDate) return acc;
+        if (reportEndDate && lakDate > reportEndDate) return acc;
+
+        const tripRefKey = String(t.rf || t.values?.[1] || '').trim().toUpperCase();
+        const tripBookingKey = String(t.values?.[12] || '').trim().toUpperCase();
+        const matchedPayment =
+          (tripRefKey && paymentMap.get(tripRefKey)) ||
+          (tripBookingKey && paymentMap.get(tripBookingKey)) ||
+          null;
+
+        const effectiveStatus = matchedPayment?.status || t.paymentStatus || '';
+        const paymentDisplay =
+          effectiveStatus === 'Approved'
+            ? 'Paid'
+            : effectiveStatus === 'Rejected'
+            ? 'Rejected'
+            : effectiveStatus === 'Submitted'
+            ? 'Submitted'
+            : t.isCreditHire
+            ? 'Credit Hire'
+            : 'Not Paid';
+
+        const drvId = String(t.driver || t.values?.[3] || '').trim();
+        const driverName = drvNamesMap[drvId] || drvNamesMap[drvId.toUpperCase()] || drvId || '-';
+
+        const rawFinalPrice =
+          t.values?.[23] !== undefined && t.values?.[23] !== null && String(t.values[23]).trim() !== ''
+            ? t.values[23]
+            : matchedPayment?.finalPrice ?? '';
+        const cleanPriceNum = Number(String(rawFinalPrice).replace(/[^\d.-]/g, ''));
+        const hasFinalPrice = String(rawFinalPrice).trim() !== '' && !isNaN(cleanPriceNum);
+
+        const rawReceiptVal = matchedPayment?.receiptValue ?? t.paymentValue ?? '';
+        const receiptNum = Number(rawReceiptVal);
+        const hasReceiptVal =
+          Boolean(matchedPayment || t.paymentStatus) &&
+          rawReceiptVal !== '' &&
+          rawReceiptVal !== null &&
+          rawReceiptVal !== undefined &&
+          !isNaN(receiptNum) &&
+          receiptNum > 0;
+
+        acc.push({
+          rf: t.rf || t.values?.[1] || '',
+          tripRef: String(t.values?.[12] || '').trim() || '-',
+          vehicle: String(t.vehicle || t.values?.[4] || '-').trim(),
+          driverName,
+          lakEndTime: lakEndNorm,
+          paymentStatus: paymentDisplay,
+          finalPrice: hasFinalPrice ? cleanPriceNum : null,
+          receiptValue: hasReceiptVal ? receiptNum : null,
+        });
+        return acc;
+      }, [])
+      .sort((a: any, b: any) => String(b.lakEndTime).localeCompare(String(a.lakEndTime)));
+  };
+
+  const generateDailyReportCSV = () => {
+    const rows = getDailyReportRows();
+    if (rows.length === 0) {
+      setAlert({ type: 'error', message: 'No hires found for the selected date range.' });
+      setTimeout(() => setAlert(null), 3000);
+      return;
+    }
+    const headers = ['Trip Reference', 'Vehicle', 'Driver Name', 'Lak End Time', 'Payment Status', 'Final Price', 'Receipt Value'];
+    const csvRows = [
+      headers.join(','),
+      ...rows.map((r: any) =>
+        [
+          r.tripRef,
+          r.vehicle,
+          r.driverName,
+          r.lakEndTime,
+          r.paymentStatus,
+          r.finalPrice !== null ? r.finalPrice : '-',
+          r.receiptValue !== null ? r.receiptValue : '-',
+        ]
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `Daily_Report_${reportStartDate || 'all'}_to_${reportEndDate || 'all'}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setAlert({ type: 'success', message: 'Daily Report CSV downloaded!' });
+    setTimeout(() => setAlert(null), 3000);
+  };
+
   const generateCreditReportCSV = () => {
     const completedBookings = (reportLakMobileData || []).filter((b: any) => {
       const s = String(b.status || '').toUpperCase();
@@ -3806,6 +3929,65 @@ export default function FleetApp() {
                     ].map((item) => {
                       const ItemIcon = item.icon;
                       const isActive = adminTab === item.id;
+                      if (item.id === 'report') {
+                        const isExpanded = showSidebarReportCategories || isActive;
+                        const reportCategories: Array<{ value: 'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing' | 'Daily Report'; label: string }> = [
+                          { value: 'Credit', label: 'Credit Report' },
+                          { value: 'Invoice', label: 'Invoice Report' },
+                          { value: 'Recent Trips', label: 'Recent Trips' },
+                          { value: 'Tank wise fuel analyzing', label: 'Tank wise fuel analyzing' },
+                          { value: 'Daily Report', label: 'Daily Report' },
+                        ];
+                        return (
+                          <div key={item.id} className="space-y-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setShowSidebarReportCategories((prev) => !prev)}
+                              className={cn(
+                                "w-full flex items-center justify-between p-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all border",
+                                isActive
+                                  ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20"
+                                  : "bg-white/5 text-slate-300 hover:bg-white/10 border-white/5"
+                              )}
+                            >
+                              <div className="flex items-center gap-3">
+                                <ItemIcon className={cn("w-4 h-4", isActive ? "text-slate-950" : "text-emerald-400")} />
+                                <span>{item.label}</span>
+                              </div>
+                              <ChevronDown className={cn("w-4 h-4 transition-transform", isExpanded ? "rotate-180" : "")} />
+                            </button>
+                            {isExpanded && (
+                              <div className="pl-4 space-y-1">
+                                {reportCategories.map((cat) => {
+                                  const isCatActive = isActive && reportCategory === cat.value;
+                                  return (
+                                    <button
+                                      key={cat.value}
+                                      type="button"
+                                      onClick={() => {
+                                        setReportCategory(cat.value);
+                                        setAdminTab('report');
+                                        setShowSidebarReportCategories(true);
+                                        setShowAdminMobileMenu(false);
+                                      }}
+                                      className={cn(
+                                        "w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[11px] font-bold tracking-wide transition-all border text-left",
+                                        isCatActive
+                                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                                          : "bg-white/[0.03] text-slate-300 hover:bg-white/10 border-white/5"
+                                      )}
+                                    >
+                                      <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isCatActive ? "bg-emerald-400" : "bg-slate-500")} />
+                                      <span>{cat.label}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
                       return (
                         <button
                           key={item.id}
@@ -7778,30 +7960,17 @@ export default function FleetApp() {
                       </div>
                       <div>
                         <h3 className="text-sm font-black text-white uppercase tracking-widest whitespace-nowrap">
-                          Report
+                          {reportCategory === 'Credit' ? 'Credit Report' : reportCategory === 'Invoice' ? 'Invoice Report' : reportCategory}
                         </h3>
                         <p className="text-[10px] text-slate-400">Settings</p>
                       </div>
                     </div>
 
-                    <div className={cn("flex-1 grid grid-cols-1 gap-3", reportCategory === 'Tank wise fuel analyzing' ? "md:grid-cols-3" : "md:grid-cols-2")}>
-                      <div className="space-y-1">
-                        <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Category</label>
-                        <select
-                          className="w-full input-field py-0 px-3 text-xs text-white h-9"
-                          value={reportCategory}
-                          onChange={(e) => setReportCategory(e.target.value as 'Credit' | 'Invoice' | 'Recent Trips' | 'Tank wise fuel analyzing')}
-                        >
-                          <option value="Credit">Credit Report</option>
-                          <option value="Invoice">Invoice Report</option>
-                          <option value="Recent Trips">Recent Trips</option>
-                          <option value="Tank wise fuel analyzing">Tank wise fuel analyzing</option>
-                        </select>
-                      </div>
+                    <div className="flex-1 flex flex-wrap items-end gap-3">
 
                       <div className="space-y-1">
                         <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Date Range</label>
-                        <div className="flex items-center gap-2 h-9">
+                        <div className="flex items-center gap-2 h-9 w-fit">
                           <select
                             className="bg-slate-800 text-white text-[11px] font-bold px-2 h-full rounded shadow-sm border border-slate-700 outline-none cursor-pointer"
                             value={(() => {
@@ -7861,7 +8030,7 @@ export default function FleetApp() {
                             <option value="Custom" hidden>Custom</option>
                           </select>
 
-                          <div className="flex-1 flex items-center justify-between gap-1 bg-slate-800 px-2 h-full rounded shadow-sm border border-slate-700">
+                          <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 h-full rounded shadow-sm border border-slate-700">
                             <Calendar className="w-3.5 h-3.5 text-white shrink-0" />
                             <input
                               type="date"
@@ -7879,6 +8048,20 @@ export default function FleetApp() {
                           </div>
                         </div>
                       </div>
+                      {reportCategory === 'Daily Report' && (
+                        <div className="space-y-1 w-36">
+                          <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Cash / Credit</label>
+                          <select
+                            className="w-full input-field py-0 px-3 text-xs text-white h-9"
+                            value={dailyReportPaymentFilter}
+                            onChange={(e) => setDailyReportPaymentFilter(e.target.value as 'All' | 'Cash' | 'Credit')}
+                          >
+                            <option value="All">All</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Credit">Credit</option>
+                          </select>
+                        </div>
+                      )}
                       {reportCategory === 'Tank wise fuel analyzing' && (
                         <div className="space-y-1">
                           <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Vehicle</label>
@@ -7905,6 +8088,8 @@ export default function FleetApp() {
                             generateInvoiceReportCSV();
                           } else if (reportCategory === 'Recent Trips') {
                             generateRecentTripsCSV();
+                          } else if (reportCategory === 'Daily Report') {
+                            generateDailyReportCSV();
                           } else {
                             setAlert({ type: 'warning', message: `Generating ${reportCategory} Report... Please wait.` });
                             setTimeout(() => setAlert(null), 3000);
@@ -7919,6 +8104,85 @@ export default function FleetApp() {
                     </div>
                   </div>
                 </div>
+
+                {/* Daily Report */}
+                {reportCategory === 'Daily Report' && (() => {
+                  const dailyRows = getDailyReportRows();
+                  return fetchingReportData ? (
+                    <div className="flex flex-col items-center justify-center p-12">
+                      <Loader2 className="w-8 h-8 animate-spin text-emerald-500 mb-4" />
+                      <p className="text-emerald-500 text-[10px] font-bold uppercase tracking-widest">Loading Daily Report...</p>
+                    </div>
+                  ) : (
+                    <div className="glass-card overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse min-w-max">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[11px] font-bold text-white uppercase bg-white/5">
+                              <th className="py-3 px-5 border-r border-white/10">Trip Reference</th>
+                              <th className="py-3 px-5 border-r border-white/10">Vehicle</th>
+                              <th className="py-3 px-5 border-r border-white/10">Driver Name</th>
+                              <th className="py-3 px-5 border-r border-white/10">Lak End Time</th>
+                              <th className="py-3 px-5 border-r border-white/10">Payment</th>
+                              <th className="py-3 px-5 border-r border-white/10 text-right">Final Price</th>
+                              <th className="py-3 px-5 text-right">Receipt Value</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {dailyRows.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-wider">
+                                  No hires found for the selected date range
+                                </td>
+                              </tr>
+                            ) : (
+                              dailyRows.map((r: any, idx: number) => (
+                                <tr key={r.rf || r.tripRef || idx} className="hover:bg-white/5 transition-colors text-xs">
+                                  <td className="py-2.5 px-5 border-r border-white/5 font-mono font-bold text-white whitespace-nowrap">
+                                    {r.tripRef}
+                                  </td>
+                                  <td className="py-2.5 px-5 border-r border-white/5 text-white font-medium whitespace-nowrap">
+                                    {r.vehicle}
+                                  </td>
+                                  <td className="py-2.5 px-5 border-r border-white/5 text-white font-medium whitespace-nowrap">
+                                    {r.driverName}
+                                  </td>
+                                  <td className="py-2.5 px-5 border-r border-white/5 text-white font-medium whitespace-nowrap">
+                                    {r.lakEndTime}
+                                  </td>
+                                  <td className="py-2.5 px-5 border-r border-white/5 whitespace-nowrap">
+                                    <span
+                                      className={cn(
+                                        "px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase tracking-wider border",
+                                        r.paymentStatus === 'Paid'
+                                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                          : r.paymentStatus === 'Rejected'
+                                          ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                          : r.paymentStatus === 'Submitted'
+                                          ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                                          : r.paymentStatus === 'Credit Hire'
+                                          ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
+                                          : "bg-slate-500/15 text-slate-400 border-slate-500/30"
+                                      )}
+                                    >
+                                      {r.paymentStatus}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-5 border-r border-white/5 text-right font-bold text-white whitespace-nowrap">
+                                    {r.finalPrice !== null ? `Rs. ${Number(r.finalPrice).toLocaleString()}` : '-'}
+                                  </td>
+                                  <td className="py-2.5 px-5 text-right font-bold text-white whitespace-nowrap">
+                                    {r.receiptValue !== null ? `Rs. ${Number(r.receiptValue).toLocaleString()}` : '-'}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Credit Report Table */}
                 {reportCategory === 'Credit' && (
