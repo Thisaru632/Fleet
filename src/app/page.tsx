@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
@@ -107,6 +108,7 @@ const captureLocation = (): Promise<string> => {
 };
 
 export default function FleetApp() {
+  const router = useRouter();
   const [user, setUser] = useState<any>(null);
   const [stage, setStage] = useState<'dashboard' | 'new' | 'update' | 'last-trip' | 'salary' | 'contact-office' | 'admin' | 'bank-receipts' | 'driver-payment-list'>('dashboard');
   const [loading, setLoading] = useState(false);
@@ -3965,6 +3967,11 @@ export default function FleetApp() {
                                       key={cat.value}
                                       type="button"
                                       onClick={() => {
+                                        if (cat.value === 'Daily Report') {
+                                          setShowAdminMobileMenu(false);
+                                          router.push('/dailyreport');
+                                          return;
+                                        }
                                         setReportCategory(cat.value);
                                         setAdminTab('report');
                                         setShowSidebarReportCategories(true);
@@ -5643,6 +5650,10 @@ export default function FleetApp() {
                               const wd = String(lastWeek.getDate()).padStart(2, '0');
                               const lastWeekStr = `${wy}-${wm}-${wd}`;
 
+                              const yest = new Date(today);
+                              yest.setDate(today.getDate() - 1);
+                              const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+                              if (reportStartDate === yestStr && reportEndDate === yestStr) return 'Yesterday';
                               if (reportEndDate === todayStr) {
                                 if (reportStartDate === todayStr) return 'Daily';
                                 if (reportStartDate === lastWeekStr) return 'Weekly';
@@ -5662,6 +5673,12 @@ export default function FleetApp() {
                               if (preset === 'Daily') {
                                 setReportStartDate(todayStr);
                                 setReportEndDate(todayStr);
+                              } else if (preset === 'Yesterday') {
+                                const yest = new Date(today);
+                                yest.setDate(today.getDate() - 1);
+                                const yestStr = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
+                                setReportStartDate(yestStr);
+                                setReportEndDate(yestStr);
                               } else if (preset === 'Weekly') {
                                 const lastWeek = new Date(today);
                                 lastWeek.setDate(today.getDate() - 7);
@@ -5680,6 +5697,7 @@ export default function FleetApp() {
                             }}
                           >
                             <option value="Daily">Daily</option>
+                            <option value="Yesterday">Yesterday</option>
                             <option value="Weekly">Weekly</option>
                             <option value="Monthly">Monthly</option>
                             <option value="Yearly">Yearly</option>
