@@ -5607,6 +5607,159 @@ export default function FleetApp() {
                 </div>
                   );
                 })()}
+
+              {adminTab === 'report' && (
+                <div className="flex flex-col md:flex-row md:items-end md:justify-end gap-3 flex-1 w-full px-1">
+                    <div className="flex items-center gap-3 md:mr-2 mb-2 md:mb-0">
+                      <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 hidden md:block">
+                        <ClipboardCheck className="w-4 h-4 text-emerald-500" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black text-white uppercase tracking-widest whitespace-nowrap">
+                          {reportCategory === 'Credit' ? 'Credit Report' : reportCategory === 'Invoice' ? 'Invoice Report' : reportCategory}
+                        </h3>
+                        <p className="text-[10px] text-slate-400">Settings</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-end gap-3">
+
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Date Range</label>
+                        <div className="flex items-center gap-2 h-9 w-fit">
+                          <select
+                            className="bg-slate-800 text-white text-[11px] font-bold px-2 h-full rounded shadow-sm border border-slate-700 outline-none cursor-pointer"
+                            value={(() => {
+                              const today = new Date();
+                              const y = today.getFullYear();
+                              const m = String(today.getMonth() + 1).padStart(2, '0');
+                              const d = String(today.getDate()).padStart(2, '0');
+                              const todayStr = `${y}-${m}-${d}`;
+
+                              const lastWeek = new Date(today);
+                              lastWeek.setDate(today.getDate() - 7);
+                              const wy = lastWeek.getFullYear();
+                              const wm = String(lastWeek.getMonth() + 1).padStart(2, '0');
+                              const wd = String(lastWeek.getDate()).padStart(2, '0');
+                              const lastWeekStr = `${wy}-${wm}-${wd}`;
+
+                              if (reportEndDate === todayStr) {
+                                if (reportStartDate === todayStr) return 'Daily';
+                                if (reportStartDate === lastWeekStr) return 'Weekly';
+                                if (reportStartDate === `${y}-${m}-01`) return 'Monthly';
+                                if (reportStartDate === `${y}-01-01`) return 'Yearly';
+                              }
+                              return 'Custom';
+                            })()}
+                            onChange={(e) => {
+                              const preset = e.target.value;
+                              const today = new Date();
+                              const y = today.getFullYear();
+                              const m = String(today.getMonth() + 1).padStart(2, '0');
+                              const d = String(today.getDate()).padStart(2, '0');
+                              const todayStr = `${y}-${m}-${d}`;
+
+                              if (preset === 'Daily') {
+                                setReportStartDate(todayStr);
+                                setReportEndDate(todayStr);
+                              } else if (preset === 'Weekly') {
+                                const lastWeek = new Date(today);
+                                lastWeek.setDate(today.getDate() - 7);
+                                const wy = lastWeek.getFullYear();
+                                const wm = String(lastWeek.getMonth() + 1).padStart(2, '0');
+                                const wd = String(lastWeek.getDate()).padStart(2, '0');
+                                setReportStartDate(`${wy}-${wm}-${wd}`);
+                                setReportEndDate(todayStr);
+                              } else if (preset === 'Monthly') {
+                                setReportStartDate(`${y}-${m}-01`);
+                                setReportEndDate(todayStr);
+                              } else if (preset === 'Yearly') {
+                                setReportStartDate(`${y}-01-01`);
+                                setReportEndDate(todayStr);
+                              }
+                            }}
+                          >
+                            <option value="Daily">Daily</option>
+                            <option value="Weekly">Weekly</option>
+                            <option value="Monthly">Monthly</option>
+                            <option value="Yearly">Yearly</option>
+                            <option value="Custom" hidden>Custom</option>
+                          </select>
+
+                          <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 h-full rounded shadow-sm border border-slate-700">
+                            <Calendar className="w-3.5 h-3.5 text-white shrink-0" />
+                            <input
+                              type="date"
+                              className="bg-transparent text-[11px] font-bold text-white outline-none border-none w-[90px] cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-calendar-picker-indicator]:invert"
+                              value={reportStartDate}
+                              onChange={(e) => setReportStartDate(e.target.value)}
+                            />
+                            <span className="text-slate-400 text-[10px] font-bold shrink-0">—</span>
+                            <input
+                              type="date"
+                              className="bg-transparent text-[11px] font-bold text-white outline-none border-none w-[90px] cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-calendar-picker-indicator]:invert"
+                              value={reportEndDate}
+                              onChange={(e) => setReportEndDate(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      {reportCategory === 'Daily Report' && (
+                        <div className="space-y-1 w-36">
+                          <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Cash / Credit</label>
+                          <select
+                            className="w-full input-field py-0 px-3 text-xs text-white h-9"
+                            value={dailyReportPaymentFilter}
+                            onChange={(e) => setDailyReportPaymentFilter(e.target.value as 'All' | 'Cash' | 'Credit')}
+                          >
+                            <option value="All">All</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Credit">Credit</option>
+                          </select>
+                        </div>
+                      )}
+                      {reportCategory === 'Tank wise fuel analyzing' && (
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Vehicle</label>
+                          <select
+                            className="w-full input-field py-0 px-3 text-xs text-white h-9"
+                            value={reportVehicleFilter}
+                            onChange={(e) => setReportVehicleFilter(e.target.value)}
+                          >
+                            <option value="All">All Vehicles</option>
+                            {options.vehicles.map(v => (
+                              <option key={v} value={v}>{v}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2 mt-4 md:mt-0">
+                      <button
+                        onClick={() => {
+                          if (reportCategory === 'Credit') {
+                            generateCreditReportCSV();
+                          } else if (reportCategory === 'Invoice') {
+                            generateInvoiceReportCSV();
+                          } else if (reportCategory === 'Recent Trips') {
+                            generateRecentTripsCSV();
+                          } else if (reportCategory === 'Daily Report') {
+                            generateDailyReportCSV();
+                          } else {
+                            setAlert({ type: 'warning', message: `Generating ${reportCategory} Report... Please wait.` });
+                            setTimeout(() => setAlert(null), 3000);
+                          }
+                        }}
+                        className="px-4 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black uppercase tracking-widest text-[10px] transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3" />
+                        Generate
+                      </button>
+
+                    </div>
+                </div>
+              )}
             </div>
             {fetchingAdmin && !adminData ? (
               <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6">
@@ -7952,159 +8105,6 @@ export default function FleetApp() {
                 animate={{ opacity: 1, y: 0 }}
                 className="space-y-6"
               >
-                <div className="glass-card p-4 border border-white/5 bg-white/5">
-                  <div className="flex flex-col md:flex-row md:items-end gap-4">
-                    <div className="flex items-center gap-3 md:mr-2 mb-2 md:mb-0">
-                      <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 hidden md:block">
-                        <ClipboardCheck className="w-4 h-4 text-emerald-500" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-black text-white uppercase tracking-widest whitespace-nowrap">
-                          {reportCategory === 'Credit' ? 'Credit Report' : reportCategory === 'Invoice' ? 'Invoice Report' : reportCategory}
-                        </h3>
-                        <p className="text-[10px] text-slate-400">Settings</p>
-                      </div>
-                    </div>
-
-                    <div className="flex-1 flex flex-wrap items-end gap-3">
-
-                      <div className="space-y-1">
-                        <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Date Range</label>
-                        <div className="flex items-center gap-2 h-9 w-fit">
-                          <select
-                            className="bg-slate-800 text-white text-[11px] font-bold px-2 h-full rounded shadow-sm border border-slate-700 outline-none cursor-pointer"
-                            value={(() => {
-                              const today = new Date();
-                              const y = today.getFullYear();
-                              const m = String(today.getMonth() + 1).padStart(2, '0');
-                              const d = String(today.getDate()).padStart(2, '0');
-                              const todayStr = `${y}-${m}-${d}`;
-
-                              const lastWeek = new Date(today);
-                              lastWeek.setDate(today.getDate() - 7);
-                              const wy = lastWeek.getFullYear();
-                              const wm = String(lastWeek.getMonth() + 1).padStart(2, '0');
-                              const wd = String(lastWeek.getDate()).padStart(2, '0');
-                              const lastWeekStr = `${wy}-${wm}-${wd}`;
-
-                              if (reportEndDate === todayStr) {
-                                if (reportStartDate === todayStr) return 'Daily';
-                                if (reportStartDate === lastWeekStr) return 'Weekly';
-                                if (reportStartDate === `${y}-${m}-01`) return 'Monthly';
-                                if (reportStartDate === `${y}-01-01`) return 'Yearly';
-                              }
-                              return 'Custom';
-                            })()}
-                            onChange={(e) => {
-                              const preset = e.target.value;
-                              const today = new Date();
-                              const y = today.getFullYear();
-                              const m = String(today.getMonth() + 1).padStart(2, '0');
-                              const d = String(today.getDate()).padStart(2, '0');
-                              const todayStr = `${y}-${m}-${d}`;
-
-                              if (preset === 'Daily') {
-                                setReportStartDate(todayStr);
-                                setReportEndDate(todayStr);
-                              } else if (preset === 'Weekly') {
-                                const lastWeek = new Date(today);
-                                lastWeek.setDate(today.getDate() - 7);
-                                const wy = lastWeek.getFullYear();
-                                const wm = String(lastWeek.getMonth() + 1).padStart(2, '0');
-                                const wd = String(lastWeek.getDate()).padStart(2, '0');
-                                setReportStartDate(`${wy}-${wm}-${wd}`);
-                                setReportEndDate(todayStr);
-                              } else if (preset === 'Monthly') {
-                                setReportStartDate(`${y}-${m}-01`);
-                                setReportEndDate(todayStr);
-                              } else if (preset === 'Yearly') {
-                                setReportStartDate(`${y}-01-01`);
-                                setReportEndDate(todayStr);
-                              }
-                            }}
-                          >
-                            <option value="Daily">Daily</option>
-                            <option value="Weekly">Weekly</option>
-                            <option value="Monthly">Monthly</option>
-                            <option value="Yearly">Yearly</option>
-                            <option value="Custom" hidden>Custom</option>
-                          </select>
-
-                          <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 h-full rounded shadow-sm border border-slate-700">
-                            <Calendar className="w-3.5 h-3.5 text-white shrink-0" />
-                            <input
-                              type="date"
-                              className="bg-transparent text-[11px] font-bold text-white outline-none border-none w-[90px] cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-calendar-picker-indicator]:invert"
-                              value={reportStartDate}
-                              onChange={(e) => setReportStartDate(e.target.value)}
-                            />
-                            <span className="text-slate-400 text-[10px] font-bold shrink-0">—</span>
-                            <input
-                              type="date"
-                              className="bg-transparent text-[11px] font-bold text-white outline-none border-none w-[90px] cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-calendar-picker-indicator]:invert"
-                              value={reportEndDate}
-                              onChange={(e) => setReportEndDate(e.target.value)}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      {reportCategory === 'Daily Report' && (
-                        <div className="space-y-1 w-36">
-                          <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Cash / Credit</label>
-                          <select
-                            className="w-full input-field py-0 px-3 text-xs text-white h-9"
-                            value={dailyReportPaymentFilter}
-                            onChange={(e) => setDailyReportPaymentFilter(e.target.value as 'All' | 'Cash' | 'Credit')}
-                          >
-                            <option value="All">All</option>
-                            <option value="Cash">Cash</option>
-                            <option value="Credit">Credit</option>
-                          </select>
-                        </div>
-                      )}
-                      {reportCategory === 'Tank wise fuel analyzing' && (
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Vehicle</label>
-                          <select
-                            className="w-full input-field py-0 px-3 text-xs text-white h-9"
-                            value={reportVehicleFilter}
-                            onChange={(e) => setReportVehicleFilter(e.target.value)}
-                          >
-                            <option value="All">All Vehicles</option>
-                            {options.vehicles.map(v => (
-                              <option key={v} value={v}>{v}</option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex gap-2 mt-4 md:mt-0">
-                      <button
-                        onClick={() => {
-                          if (reportCategory === 'Credit') {
-                            generateCreditReportCSV();
-                          } else if (reportCategory === 'Invoice') {
-                            generateInvoiceReportCSV();
-                          } else if (reportCategory === 'Recent Trips') {
-                            generateRecentTripsCSV();
-                          } else if (reportCategory === 'Daily Report') {
-                            generateDailyReportCSV();
-                          } else {
-                            setAlert({ type: 'warning', message: `Generating ${reportCategory} Report... Please wait.` });
-                            setTimeout(() => setAlert(null), 3000);
-                          }
-                        }}
-                        className="px-4 h-9 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black uppercase tracking-widest text-[10px] transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Download className="w-3 h-3" />
-                        Generate
-                      </button>
-
-                    </div>
-                  </div>
-                </div>
-
                 {/* Daily Report */}
                 {reportCategory === 'Daily Report' && (() => {
                   const dailyRows = getDailyReportRows();
