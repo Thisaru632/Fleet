@@ -110,7 +110,11 @@ const captureLocation = (): Promise<string> => {
 export default function FleetApp() {
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
+  const [adminOriginUser, setAdminOriginUser] = useState<any>(null);
+  const [allDriversList, setAllDriversList] = useState<any[]>([]);
+  const isAdminSession = user?.[2]?.toLowerCase() === 'admin' || !!adminOriginUser;
   const [stage, setStage] = useState<'dashboard' | 'new' | 'update' | 'last-trip' | 'salary' | 'contact-office' | 'admin' | 'bank-receipts' | 'driver-payment-list'>('dashboard');
+  const isAdminAppView = isAdminSession && stage !== 'admin';
   const [loading, setLoading] = useState(false);
   const isSubmittingRef = useRef(false);
   const [fetchingDetails, setFetchingDetails] = useState(false);
@@ -211,10 +215,13 @@ export default function FleetApp() {
             <Home className="w-5 h-5" />
           </button>
 
-          {user?.[2]?.toLowerCase() === 'admin' && (
+          {isAdminSession && (
             <button
               type="button"
               onClick={() => {
+                if (adminOriginUser) {
+                  handleSwitchBackToAdmin();
+                }
                 window.history.pushState({ stage: 'admin' }, '');
                 setAlert(null);
                 setStage('admin');
@@ -1608,11 +1615,37 @@ export default function FleetApp() {
   };
 
   useEffect(() => {
+    const savedOriginAdmin = localStorage.getItem('fleetAdminOriginUser');
+    if (savedOriginAdmin) {
+      try {
+        setAdminOriginUser(JSON.parse(savedOriginAdmin));
+      } catch {}
+    }
     const savedUser = localStorage.getItem('fleetUser');
     if (savedUser) {
       const parsedUser = JSON.parse(savedUser);
       setUser(parsedUser);
       fetchInitialData(parsedUser[0]);
+      if (typeof window !== 'undefined' && String(parsedUser?.[2] || '').toLowerCase() === 'admin') {
+        const sp = new URLSearchParams(window.location.search);
+        const tabParam = sp.get('tab');
+        const catParam = sp.get('category');
+        if (tabParam) {
+          setShowSplash(false);
+          try {
+            const cachedAdmin = sessionStorage.getItem('fleetAdminDataCache');
+            if (cachedAdmin) {
+              setAdminData(JSON.parse(cachedAdmin));
+            }
+          } catch {}
+          setStage('admin');
+          setAdminTab(tabParam as any);
+          if (tabParam === 'report' && catParam) {
+            setReportCategory(catParam as any);
+            setShowSidebarReportCategories(true);
+          }
+        }
+      }
     }
 
     // Request Location Permission on mobile devices
@@ -1640,6 +1673,25 @@ export default function FleetApp() {
       setShowInstallPopup(false);
     });
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (stage === 'admin') {
+      const sp = new URLSearchParams(window.location.search);
+      sp.set('tab', adminTab);
+      if (adminTab === 'report') {
+        sp.set('category', reportCategory);
+      } else {
+        sp.delete('category');
+      }
+      const nextUrl = `?${sp.toString()}`;
+      if (window.location.search !== nextUrl) {
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } else if (window.location.search.includes('tab=')) {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [stage, adminTab, reportCategory]);
 
   useEffect(() => {
     if (user && deferredPrompt) {
@@ -1727,9 +1779,39 @@ export default function FleetApp() {
 
   const confirmLogout = () => {
     localStorage.removeItem('fleetUser');
+    localStorage.removeItem('fleetAdminOriginUser');
+    setAdminOriginUser(null);
     setUser(null);
     setStage('dashboard');
     setShowLogoutConfirm(false);
+  };
+
+  const handleSwitchToDriverAccount = (driverObj: any) => {
+    if (!driverObj || !driverObj.username) return;
+    if (!adminOriginUser && user?.[2]?.toLowerCase() === 'admin') {
+      setAdminOriginUser(user);
+      localStorage.setItem('fleetAdminOriginUser', JSON.stringify(user));
+    }
+    const nextUser = [
+      driverObj.username,
+      driverObj.password || '',
+      driverObj.role || 'Driver',
+      driverObj.phone || '',
+      driverObj.name || driverObj.username
+    ];
+    localStorage.setItem('fleetUser', JSON.stringify(nextUser));
+    setUser(nextUser);
+    fetchInitialData(nextUser[0]);
+  };
+
+  const handleSwitchBackToAdmin = () => {
+    if (!adminOriginUser) return;
+    localStorage.setItem('fleetUser', JSON.stringify(adminOriginUser));
+    localStorage.removeItem('fleetAdminOriginUser');
+    const restored = adminOriginUser;
+    setAdminOriginUser(null);
+    setUser(restored);
+    fetchInitialData(restored[0]);
   };
 
   const fetchSentMessages = async () => {
@@ -1872,6 +1954,9 @@ export default function FleetApp() {
       const data = await safeJson(res);
       if (data.error) throw new Error(data.error);
       setAdminData(data);
+      try {
+        sessionStorage.setItem('fleetAdminDataCache', JSON.stringify(data));
+      } catch {}
     } catch (err: any) {
       console.error('Error fetching admin sales:', err);
       if (!quiet) setAlert({ type: 'error', message: 'Failed to load dashboard data' });
@@ -1879,6 +1964,19 @@ export default function FleetApp() {
       if (!quiet) setFetchingAdmin(false);
     }
   };
+
+  useEffect(() => {
+    if (stage === 'dashboard' && isAdminSession && allDriversList.length === 0) {
+      fetch('/api/admin/drivers')
+        .then(safeJson)
+        .then((d) => {
+          if (d && Array.isArray(d.drivers)) {
+            setAllDriversList(d.drivers);
+          }
+        })
+        .catch((err) => console.error('Failed to fetch drivers list:', err));
+    }
+  }, [stage, isAdminSession, allDriversList.length]);
 
   useEffect(() => {
     if (stage === 'admin' && user[2]?.toLowerCase() === 'admin') {
@@ -3767,6 +3865,7 @@ export default function FleetApp() {
 
   const renderAdminSidebarNav = (closeOnSelect: boolean, isCollapsed = false) => {
     const navItems = [
+      { id: 'app-view', label: 'App View', icon: Home },
       { id: 'overview', label: 'Overview', icon: Activity },
       { id: 'trips', label: 'Income Summary', icon: History },
       { id: 'rankings', label: 'Rankings', icon: Users },
@@ -3802,7 +3901,7 @@ export default function FleetApp() {
       <div className="space-y-0.5">
         {navItems.map((item) => {
           const ItemIcon = item.icon;
-          const isActive = adminTab === item.id;
+          const isActive = item.id === 'app-view' ? stage === 'dashboard' : (stage === 'admin' && adminTab === item.id);
           if (item.id === 'report') {
             const isExpanded = !isCollapsed && (showSidebarReportCategories || isActive);
             return (
@@ -3848,6 +3947,7 @@ export default function FleetApp() {
                             }
                             setReportCategory(cat.value);
                             setAdminTab('report');
+                            setStage('admin');
                             setShowSidebarReportCategories(true);
                             if (closeOnSelect) setShowAdminMobileMenu(false);
                           }}
@@ -3875,7 +3975,15 @@ export default function FleetApp() {
               type="button"
               title={isCollapsed ? item.label : undefined}
               onClick={() => {
-                setAdminTab(item.id as any);
+                if (item.id === 'app-view') {
+                  setStage('dashboard');
+                } else {
+                  if (adminOriginUser) {
+                    handleSwitchBackToAdmin();
+                  }
+                  setAdminTab(item.id as any);
+                  setStage('admin');
+                }
                 if (closeOnSelect) setShowAdminMobileMenu(false);
               }}
               className={cn(
@@ -3949,9 +4057,9 @@ export default function FleetApp() {
         <div className="fixed inset-0 bg-[#f4f7f9] z-[-1] md:hidden" />
       )}
 
-      <main className={cn("container mx-auto px-4 py-8", stage === 'admin' ? "max-w-full p-0 pb-0" : "max-w-xl", stage !== 'admin' && "max-w-full md:max-w-xl p-0 md:p-4")}>
+      <main className={cn("container mx-auto px-4 py-8", (stage === 'admin' || isAdminAppView) ? "max-w-full p-0 pb-0" : "max-w-xl", stage !== 'admin' && !isAdminAppView && "max-w-full md:max-w-xl p-0 md:p-4", isAdminAppView && "md:max-w-full md:p-0")}>
         {/* Desktop Header (non-admin stages) */}
-        {stage !== 'admin' && (
+        {stage !== 'admin' && !isAdminAppView && (
         <div className="hidden md:flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
           <div className="flex items-center gap-3">
             <img src="/logo.jpg" alt="Logo" className="h-12 w-auto object-contain rounded-md" />
@@ -4299,8 +4407,570 @@ export default function FleetApp() {
           )}
         </AnimatePresence>
 
-        {/* Desktop Driver Info Bar (Shown on Desktop only) */}
-        {stage !== 'admin' && (
+        {/* Admin Web Shell for App View & its sub-pages (desktop only - mobile untouched) */}
+        {isAdminAppView && (
+          <div className={cn("hidden md:block", stage === 'dashboard' ? "min-h-screen" : "")}>
+            <aside
+              className={cn(
+                "hidden lg:flex fixed top-0 left-0 bottom-0 z-[90] bg-slate-900 border-r border-white/10 flex-col justify-between transition-all duration-200",
+                adminSidebarCollapsed ? "w-12" : "w-52"
+              )}
+            >
+              <div className="flex flex-col flex-1 min-h-0">
+                <div className={cn("h-11 border-b border-white/10 flex items-center shrink-0", adminSidebarCollapsed ? "justify-center px-1" : "justify-between px-3")}>
+                  {!adminSidebarCollapsed && <span className="text-xs font-black text-white tracking-tight">Admin Portal</span>}
+                  <button
+                    type="button"
+                    onClick={() => setAdminSidebarCollapsed((prev) => !prev)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    title={adminSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+                  >
+                    {adminSidebarCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <div className={cn("flex-1 overflow-y-auto custom-scrollbar", adminSidebarCollapsed ? "p-1.5" : "p-2")}>
+                  {renderAdminSidebarNav(false, adminSidebarCollapsed)}
+                </div>
+              </div>
+
+              <div className={cn("border-t border-white/10 shrink-0", adminSidebarCollapsed ? "p-1.5" : "p-2")}>
+                <button
+                  type="button"
+                  title={adminSidebarCollapsed ? "Logout" : undefined}
+                  onClick={handleLogout}
+                  className={cn(
+                    "w-full py-1.5 rounded-lg text-[11px] font-bold text-slate-300 hover:bg-red-500/15 hover:text-red-400 flex items-center transition-all cursor-pointer",
+                    adminSidebarCollapsed ? "justify-center px-1.5" : "gap-2 px-2.5"
+                  )}
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  {!adminSidebarCollapsed && <span>Logout</span>}
+                </button>
+              </div>
+            </aside>
+
+            <div className={cn("transition-all duration-200 flex flex-col", stage === 'dashboard' ? "min-h-screen" : "", adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52")}>
+              <header className="sticky top-0 z-40 h-11 px-3 bg-slate-900/95 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminMobileMenu(true)}
+                    className="lg:hidden p-1.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-all cursor-pointer shrink-0"
+                    title="Open Menu"
+                  >
+                    <Menu className="w-3.5 h-3.5" />
+                  </button>
+                  <img src="/logo.jpg" alt="Logo" className="h-6 w-auto object-contain rounded shrink-0" />
+                  <h1 className="text-xs sm:text-sm font-black tracking-tight text-white uppercase truncate">
+                    YSM FLEET MANAGEMENT
+                  </h1>
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] font-bold text-slate-300 shrink-0">
+                    <Home className="w-3 h-3 text-emerald-400" />
+                    {stage === 'dashboard'
+                      ? 'App View'
+                      : `App View • ${
+                          stage === 'new' ? 'New Record'
+                          : stage === 'update' ? 'Update Record'
+                          : stage === 'last-trip' ? 'Last Trip'
+                          : stage === 'salary' ? 'Salary'
+                          : stage === 'bank-receipts' ? 'Bank Receipts'
+                          : stage === 'driver-payment-list' ? 'Payment List'
+                          : stage === 'contact-office' ? 'Contact Office'
+                          : stage
+                        }`}
+                  </span>
+                  {stage !== 'dashboard' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.history.pushState({ stage: 'dashboard' }, '');
+                        setStage('dashboard');
+                      }}
+                      className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold transition-colors cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-3 h-3" />
+                      <span>Back to App View</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {/* Admin-only Driver Code Account Switcher */}
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={Array.isArray(user) ? String(user[0] || '') : ''}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        if (!code) return;
+                        if (adminOriginUser && String(adminOriginUser[0]) === code) {
+                          handleSwitchBackToAdmin();
+                          return;
+                        }
+                        const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                        const found = switcherDrivers.find((d: any) => String(d.username) === code);
+                        if (found) {
+                          handleSwitchToDriverAccount(found);
+                        }
+                      }}
+                      className="bg-slate-800 border border-white/15 text-white text-[11px] font-bold rounded-lg px-2.5 py-1 outline-none focus:border-emerald-500 cursor-pointer max-w-[210px]"
+                      title="Switch to Driver Fleet Account"
+                    >
+                      {(() => {
+                        const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                        return (
+                          <>
+                            {adminOriginUser && !switcherDrivers.some((d: any) => String(d.username) === String(adminOriginUser[0])) && (
+                              <option value={String(adminOriginUser[0])}>
+                                {adminOriginUser[0]} — {adminOriginUser[4] || 'Own Admin'} (Admin)
+                              </option>
+                            )}
+                            {!switcherDrivers.some((d: any) => String(d.username) === String(user?.[0])) && user?.[0] && (
+                              <option value={String(user[0])}>
+                                {user[0]} — {user[4] || user[0]}
+                              </option>
+                            )}
+                            {[...switcherDrivers]
+                              .sort((a: any, b: any) => String(a.username || '').localeCompare(String(b.username || '')))
+                              .map((d: any) => (
+                                <option key={d.username} value={d.username}>
+                                  {d.username} — {d.name || d.username}
+                                </option>
+                              ))}
+                          </>
+                        );
+                      })()}
+                    </select>
+                    {adminOriginUser && (
+                      <button
+                        type="button"
+                        onClick={handleSwitchBackToAdmin}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                        title={`Return to own admin account (${adminOriginUser[0]})`}
+                      >
+                        <RotateCw className="w-3 h-3" />
+                        <span>Back to Own Account</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="hidden sm:block text-right leading-tight">
+                    <p className="text-[11px] font-bold text-white">{(Array.isArray(user) ? (user[4] || user[0]) : 'Admin')}</p>
+                    <p className="text-[9px] text-slate-400">@{(Array.isArray(user) ? user[0] : 'admin')}</p>
+                  </div>
+                  <div className="w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-[10px] flex items-center justify-center uppercase shadow-sm">
+                    {String(Array.isArray(user) ? (user[4] || user[0] || 'A') : 'A').charAt(0)}
+                  </div>
+                </div>
+              </header>
+
+              {stage === 'dashboard' && (
+              <div className="p-4 lg:p-5 flex-1">
+                <div className="max-w-6xl mx-auto space-y-4">
+                  {/* Overview & Notice Board Row */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Notice Board Card */}
+                    {(() => {
+                      const bannerCount = Math.max(1, noticeBanners.length);
+                      const activeBannerIdx = bannerSlide % bannerCount;
+                      const activeBanner = noticeBanners[activeBannerIdx] || null;
+                      return (
+                        <div className="glass-card p-3.5 flex flex-col justify-between space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2 text-white font-bold text-xs uppercase tracking-wider">
+                              <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </span>
+                              <span>Notice Board</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {inboxMessages.some((m: any) => !m.isRead) ? (
+                                <span className="px-2 py-0.5 text-[9px] font-black bg-rose-500 text-white rounded-full uppercase tracking-wider animate-pulse">
+                                  New Notice
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                  {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                </span>
+                              )}
+                              {isVD0001User && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    fetchNoticeBanners();
+                                    setShowNoticeBoardModal(true);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                                  title="Manage Notice Board Banners"
+                                >
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                  <span>Manage Banners</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {activeBanner ? (
+                            <div
+                              onClick={() => {
+                                window.history.pushState({ stage: 'contact-office' }, '');
+                                setStage('contact-office');
+                              }}
+                              className="rounded-xl overflow-hidden border border-white/10 group cursor-pointer bg-slate-950/40"
+                            >
+                              <img
+                                src={activeBanner.imageUrl}
+                                alt={activeBanner.title || "Notice Banner"}
+                                className="w-full h-44 object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                              />
+                            </div>
+                          ) : (
+                            <div className="h-44 rounded-xl bg-slate-950/40 border border-white/10 flex flex-col items-center justify-center text-slate-400 gap-1.5">
+                              <MessageSquare className="w-6 h-6 text-slate-500" />
+                              <span className="text-xs font-bold">No active notices</span>
+                            </div>
+                          )}
+
+                          {noticeBanners.length > 1 && (
+                            <div className="flex items-center justify-between pt-1 border-t border-white/10">
+                              <div className="flex items-center gap-1.5">
+                                {noticeBanners.map((_, sIdx) => (
+                                  <button
+                                    key={sIdx}
+                                    onClick={() => setBannerSlide(sIdx)}
+                                    className={cn(
+                                      "h-1.5 rounded-full transition-all duration-300 cursor-pointer",
+                                      activeBannerIdx === sIdx ? "w-5 bg-emerald-400" : "w-1.5 bg-white/20 hover:bg-white/40"
+                                    )}
+                                    aria-label={`Banner ${sIdx + 1}`}
+                                  />
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => setIsBannerPaused(prev => !prev)}
+                                  className={cn(
+                                    "p-1 rounded-md transition-colors cursor-pointer",
+                                    isBannerPaused
+                                      ? "text-rose-400 bg-rose-500/15 border border-rose-500/30"
+                                      : "text-slate-400 hover:text-white hover:bg-white/10"
+                                  )}
+                                  title={isBannerPaused ? "Resume Auto-Slide" : "Stop Auto-Slide"}
+                                >
+                                  {isBannerPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                                </button>
+                                <button
+                                  onClick={() => setBannerSlide(prev => (prev - 1 + bannerCount) % bannerCount)}
+                                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => setBannerSlide(prev => (prev + 1) % bannerCount)}
+                                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Current Month Overview Card */}
+                    <div className="glass-card p-3.5 flex flex-col justify-between space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-white font-bold text-xs uppercase tracking-wider">
+                          <span className="w-6 h-6 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                            <TrendingUp className="w-3.5 h-3.5" />
+                          </span>
+                          <span>Current Month Overview</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          {new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 flex-1">
+                        {/* Salary Sum & Monthly Hires */}
+                        <div className="bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl flex flex-col justify-between space-y-2">
+                          <div>
+                            <div className="text-[10px] font-extrabold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                              <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                              Salary Sum
+                            </div>
+                            <div className="text-base font-black text-white mt-1 truncate" title={`Rs. ${dashMonthStats.totalSalary.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}>
+                              {dashMonthStats.loading ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-emerald-400 inline" />
+                              ) : (
+                                `Rs. ${dashMonthStats.totalSalary.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-emerald-500/20">
+                            <div className="text-[10px] font-extrabold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                              <Car className="w-3.5 h-3.5 text-emerald-400" />
+                              Monthly Hires
+                            </div>
+                            <div className="text-base font-black text-white mt-1">
+                              {dashMonthStats.loading ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-emerald-400 inline" />
+                              ) : (
+                                `${dashMonthStats.hireCount} Hires`
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Since July 1st Donut Chart */}
+                        <div className="bg-slate-950/40 border border-white/10 p-3 rounded-xl flex flex-col justify-between relative overflow-hidden">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[9px] font-extrabold text-slate-300 uppercase tracking-wider truncate" title="Since July 1st">
+                              Since July 1st
+                            </span>
+                            <span className="text-[9px] font-black text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded border border-emerald-500/30">
+                              {dashMonthStats.totalSalarySinceJuly > 0
+                                ? `${Math.round((dashMonthStats.totalSalary / dashMonthStats.totalSalarySinceJuly) * 100)}%`
+                                : '100%'}
+                            </span>
+                          </div>
+
+                          <div className="relative flex-1 flex items-center justify-center my-1">
+                            {dashMonthStats.loading ? (
+                              <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                            ) : (
+                              <div className="w-full h-20 relative flex items-center justify-center">
+                                <ResponsiveContainer width="100%" height="100%">
+                                  <PieChart>
+                                    <Pie
+                                      data={[
+                                        { name: 'Current Month', value: Math.max(0, dashMonthStats.totalSalary) },
+                                        { name: 'Prior Months (from July 1)', value: Math.max(0, dashMonthStats.totalSalarySinceJuly - dashMonthStats.totalSalary) }
+                                      ]}
+                                      cx="50%"
+                                      cy="50%"
+                                      innerRadius={20}
+                                      outerRadius={32}
+                                      paddingAngle={3}
+                                      dataKey="value"
+                                      stroke="none"
+                                    >
+                                      <Cell key="cell-curr" fill="#10b981" />
+                                      <Cell key="cell-prev" fill="#334155" />
+                                    </Pie>
+                                    <RechartsTooltip
+                                      formatter={(val: any) => [`Rs. ${Number(val).toLocaleString()}`, 'Salary']}
+                                      contentStyle={{ fontSize: '10px', borderRadius: '8px', padding: '4px 8px', backgroundColor: '#0f172a', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' }}
+                                    />
+                                  </PieChart>
+                                </ResponsiveContainer>
+                                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                  <span className="text-[10px] font-black text-white leading-none">
+                                    {dashMonthStats.totalSalarySinceJuly > 0
+                                      ? `${Math.round((dashMonthStats.totalSalary / dashMonthStats.totalSalarySinceJuly) * 100)}%`
+                                      : '100%'}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="text-center pt-1.5 border-t border-white/10">
+                            <div className="text-[8px] font-bold text-slate-400 uppercase tracking-wider truncate">Total Since July 1</div>
+                            <div className="text-[11px] font-black text-white truncate" title={`Rs. ${dashMonthStats.totalSalarySinceJuly.toLocaleString()}`}>
+                              Rs. {dashMonthStats.totalSalarySinceJuly.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Records Section */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-0.5">Records</p>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <button
+                        onClick={handleNewRecord}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-emerald-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-emerald-500/10 group-hover:bg-emerald-500 group-hover:text-white transition-all mb-2">
+                          <Plus className="w-5 h-5 text-emerald-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">New Record</span>
+                      </button>
+
+                      <button
+                        onClick={handleUpdateBtnClick}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-amber-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-amber-500/10 group-hover:bg-amber-500 group-hover:text-white transition-all mb-2">
+                          <RotateCw className="w-5 h-5 text-amber-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Update Record</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          window.history.pushState({ stage: 'bank-receipts' }, '');
+                          setStage('bank-receipts');
+                          setBankReceiptForm({ reference: '', receiptValue: '', comments: '' });
+                          setSelectedBankTripDetails(null);
+                          setBankReceiptFile(null);
+                          if (user && user[0]) {
+                            fetch(`/api/fleet/bank-receipts?type=pending-refs&driverId=${user[0]}`)
+                              .then(safeJson)
+                              .then((d) => {
+                                if (d && d.pendingRefs) setPendingFleetHireRefs(d.pendingRefs);
+                              });
+                          }
+                        }}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-teal-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-teal-500/10 group-hover:bg-teal-500 group-hover:text-white transition-all mb-2">
+                          <Landmark className="w-5 h-5 text-teal-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Bank Receipts</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          window.history.pushState({ stage: 'driver-payment-list' }, '');
+                          setStage('driver-payment-list');
+                          setDriverPaymentPage(1);
+                          if (user && user[0]) {
+                            fetchDriverPaymentList(user[0]);
+                          }
+                        }}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-blue-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-blue-500/10 group-hover:bg-blue-500 group-hover:text-white transition-all mb-2">
+                          <FileText className="w-5 h-5 text-blue-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Payment List</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Menu Section */}
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-0.5">Menu</p>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <button
+                        onClick={() => {
+                          window.history.pushState({ stage: 'last-trip' }, '');
+                          setStage('last-trip');
+                        }}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-purple-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-purple-500/10 group-hover:bg-purple-500 group-hover:text-white transition-all mb-2">
+                          <MapPin className="w-5 h-5 text-purple-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Last Trip</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          window.history.pushState({ stage: 'salary' }, '');
+                          setStage('salary');
+                        }}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-emerald-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-emerald-500/10 group-hover:bg-emerald-500 group-hover:text-white transition-all mb-2">
+                          <Wallet className="w-5 h-5 text-emerald-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Salary</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          window.history.pushState({ stage: 'contact-office' }, '');
+                          setStage('contact-office');
+                        }}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-sky-500/50 transition-all group relative cursor-pointer"
+                      >
+                        {(() => {
+                          const unreadCount = inboxMessages.filter((m: any) => !m.isRead).length;
+                          if (unreadCount > 0) {
+                            return (
+                              <div className="absolute top-2.5 right-2.5 bg-red-500 rounded-full shadow-[0_0_10px_rgba(239,68,68,0.8)] animate-pulse flex items-center justify-center min-w-[20px] h-[20px] px-1 z-10">
+                                <span className="text-[10px] font-black text-white">{unreadCount}</span>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+                        <div className="p-2.5 rounded-xl bg-sky-500/10 group-hover:bg-sky-500 group-hover:text-white transition-all mb-2">
+                          <MessageSquare className="w-5 h-5 text-sky-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Contact</span>
+                      </button>
+
+                      <button
+                        onClick={() => setShowDevPopup(true)}
+                        disabled={loading}
+                        className="flex flex-col items-center justify-center p-4 glass-card hover:border-blue-500/50 transition-all group cursor-pointer"
+                      >
+                        <div className="p-2.5 rounded-xl bg-blue-500/10 group-hover:bg-blue-500 group-hover:text-white transition-all mb-2">
+                          <Calendar className="w-5 h-5 text-blue-400 group-hover:text-white" />
+                        </div>
+                        <span className="font-bold text-[11px] uppercase tracking-wide text-white">Leave Request</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Send Message to Office Card */}
+                  <div className="glass-card p-3.5 border-amber-500/25 space-y-2.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="font-bold text-xs tracking-wide text-amber-300 flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-amber-400" />
+                        Send Message to Office
+                      </span>
+                      <span className="text-[10px] font-bold bg-amber-500/15 text-amber-300 px-2.5 py-0.5 rounded-full border border-amber-500/30">
+                        Senu Cabs
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 bg-slate-950/60 rounded-xl p-1.5 border border-white/10">
+                      <input
+                        type="text"
+                        placeholder="Type message to office..."
+                        value={officeMessage}
+                        onChange={(e) => setOfficeMessage(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && officeMessage.trim() && !sendingMessage) {
+                            handleSendMessage();
+                          }
+                        }}
+                        className="flex-1 bg-transparent px-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none font-medium"
+                      />
+                      <button
+                        onClick={handleSendMessage}
+                        disabled={sendingMessage || !officeMessage.trim()}
+                        className="w-8 h-8 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 disabled:hover:bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm transition-all shrink-0 cursor-pointer"
+                        title="Send Message to Office"
+                      >
+                        {sendingMessage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Desktop Driver Info Bar (Shown on Desktop only for non-admin or non-dashboard stages) */}
+        {stage !== 'admin' && !isAdminAppView && (
           <div className="hidden md:flex items-center gap-4 mb-6">
             <div className="glass-card p-4 flex items-center justify-between gap-4 flex-1">
               <div className="flex items-center gap-4">
@@ -4339,8 +5009,8 @@ export default function FleetApp() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
             >
-              {/* Desktop Dashboard View (Original Design) */}
-              <div className="hidden md:grid grid-cols-2 gap-4 mb-8">
+              {/* Desktop Dashboard View (Non-admin users) */}
+              <div className={cn("hidden gap-4 mb-8", isAdminSession ? "md:hidden" : "md:grid grid-cols-2")}>
                 <button
                   onClick={handleNewRecord}
                   disabled={loading}
@@ -4438,6 +5108,66 @@ export default function FleetApp() {
                 <div className="bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] flex flex-col justify-between">
                   {/* Mobile Brand Logo & Driver Header */}
                   <DriverMobileHeader title="YSM FLEET" subtitle="Management" showBack={false} />
+
+                  {/* Admin-only Mobile Driver Account Switcher */}
+                  {isAdminSession && (
+                    <div className="bg-white border border-emerald-200/80 rounded-2xl px-2.5 py-2 mb-3 shadow-xs flex items-center gap-2">
+                      <select
+                        value={Array.isArray(user) ? String(user[0] || '') : ''}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          if (!code) return;
+                          if (adminOriginUser && String(adminOriginUser[0]) === code) {
+                            handleSwitchBackToAdmin();
+                            return;
+                          }
+                          const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                          const found = switcherDrivers.find((d: any) => String(d.username) === code);
+                          if (found) {
+                            handleSwitchToDriverAccount(found);
+                          }
+                        }}
+                        className="flex-1 min-w-0 bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold rounded-xl px-2.5 py-1.5 outline-none focus:border-emerald-500"
+                        title="Switch Driver Account"
+                      >
+                        {(() => {
+                          const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                          return (
+                            <>
+                              {adminOriginUser && !switcherDrivers.some((d: any) => String(d.username) === String(adminOriginUser[0])) && (
+                                <option value={String(adminOriginUser[0])}>
+                                  {adminOriginUser[0]} — {adminOriginUser[4] || 'Own Admin'} (Admin)
+                                </option>
+                              )}
+                              {!switcherDrivers.some((d: any) => String(d.username) === String(user?.[0])) && user?.[0] && (
+                                <option value={String(user[0])}>
+                                  {user[0]} — {user[4] || user[0]}
+                                </option>
+                              )}
+                              {[...switcherDrivers]
+                                .sort((a: any, b: any) => String(a.username || '').localeCompare(String(b.username || '')))
+                                .map((d: any) => (
+                                  <option key={d.username} value={d.username}>
+                                    {d.username} — {d.name || d.username}
+                                  </option>
+                                ))}
+                            </>
+                          );
+                        })()}
+                      </select>
+                      {adminOriginUser && (
+                        <button
+                          type="button"
+                          onClick={handleSwitchBackToAdmin}
+                          className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 text-[11px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+                          title={`Back to Own Account (${adminOriginUser[0]})`}
+                        >
+                          <RotateCw className="w-3 h-3" />
+                          <span>Own</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Top Sliding Banner Section */}
                   {(() => {
@@ -4860,13 +5590,14 @@ export default function FleetApp() {
         </AnimatePresence>
 
         {stage === 'bank-receipts' && (
-          <div className="max-w-md mx-auto">
-            <div className="bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between">
+          <div className={cn("transition-all duration-200", isAdminAppView && (adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52"))}>
+          <div className={cn("mx-auto", isAdminAppView ? "max-w-md md:max-w-4xl md:p-6" : "max-w-md")}>
+            <div className={cn("bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between", isAdminAppView && "md:bg-slate-900/60 md:border md:border-white/10 md:rounded-2xl md:p-5 md:min-h-0 md:pb-6")}>
               {/* Mobile Driver Header */}
               <DriverMobileHeader title="Bank Receipts" showBack={true} />
 
             {/* Desktop Back Button */}
-            <div className="hidden md:flex items-center justify-between">
+            <div className={cn("hidden items-center justify-between", isAdminAppView ? "md:hidden" : "md:flex")}>
               <button
                 type="button"
                 onClick={() => {
@@ -5100,6 +5831,7 @@ export default function FleetApp() {
               <DriverMobileFooter />
             </div>
           </div>
+          </div>
         )}
 
         {stage === 'driver-payment-list' && (() => {
@@ -5111,13 +5843,14 @@ export default function FleetApp() {
           const paginatedReceipts = driverPaymentList.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
           return (
-            <div className="max-w-md mx-auto">
-              <div className="bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between">
+            <div className={cn("transition-all duration-200", isAdminAppView && (adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52"))}>
+            <div className={cn("mx-auto", isAdminAppView ? "max-w-md md:max-w-4xl md:p-6" : "max-w-md")}>
+              <div className={cn("bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between", isAdminAppView && "md:bg-slate-900/60 md:border md:border-white/10 md:rounded-2xl md:p-5 md:min-h-0 md:pb-6")}>
                 {/* Mobile Driver Header */}
                 <DriverMobileHeader title="Payment List" showBack={true} />
 
                 {/* Desktop Back Button */}
-                <div className="hidden md:flex items-center justify-between">
+                <div className={cn("hidden items-center justify-between", isAdminAppView ? "md:hidden" : "md:flex")}>
                   <button
                     type="button"
                     onClick={() => {
@@ -5324,17 +6057,19 @@ export default function FleetApp() {
                 <DriverMobileFooter />
               </div>
             </div>
+            </div>
           );
         })()}
 
         {stage === 'contact-office' && (
-          <div className="max-w-md mx-auto">
-            <div className="bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between">
+          <div className={cn("transition-all duration-200", isAdminAppView && (adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52"))}>
+          <div className={cn("mx-auto", isAdminAppView ? "max-w-md md:max-w-4xl md:p-6" : "max-w-md")}>
+            <div className={cn("bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between", isAdminAppView && "md:bg-slate-900/60 md:border md:border-white/10 md:rounded-2xl md:p-5 md:min-h-0 md:pb-6")}>
               {/* Mobile Driver Header */}
               <DriverMobileHeader title="Contact Office" showBack={true} />
 
               {/* Desktop Header */}
-              <div className="hidden md:flex items-center justify-between pb-2 border-b border-slate-200">
+              <div className={cn("hidden items-center justify-between pb-2 border-b border-slate-200", isAdminAppView ? "md:hidden" : "md:flex")}>
                 <div className="flex items-center gap-3">
                   <img src="/logo.jpg" alt="Logo" className="h-10 w-auto object-contain rounded-md shadow-sm" />
                   <h1 className="text-lg font-black tracking-tight text-slate-900 uppercase">
@@ -5498,6 +6233,7 @@ export default function FleetApp() {
               <DriverMobileFooter />
             </div>
           </div>
+          </div>
         )}
 
         {stage === 'admin' && (
@@ -5591,7 +6327,7 @@ export default function FleetApp() {
               </header>
 
               {/* Main Admin Content */}
-              <div className="p-3 md:p-4 space-y-3 flex-1">
+              <div className="p-2.5 md:p-3.5 space-y-2.5 flex-1 text-[11px]">
                 {/* Filter Bar */}
                 {(adminTab === 'fleet' || adminTab === 'accounts' || adminTab === 'salary' || adminTab === 'report') && (
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 p-2 bg-slate-900/90 backdrop-blur-md rounded-2xl border border-white/10 w-full">
@@ -5999,7 +6735,7 @@ export default function FleetApp() {
                           ].map((kpi, idx) => (
                             <div key={idx} className="flex-1 min-w-[120px] bg-[#0f172a] p-2 rounded-lg shadow-sm border border-slate-800 flex flex-col justify-between h-20">
                               <h3 className="text-[9px] font-bold text-slate-400 uppercase tracking-wide truncate">{kpi.title}</h3>
-                              <div className={`text-sm font-bold tracking-tight leading-none truncate ${kpi.color}`}>
+                              <div className={`text-[11px] font-bold tracking-tight leading-none truncate ${kpi.color}`}>
                                 {kpi.value}
                               </div>
                               <div className="flex items-center gap-1 mt-auto truncate">
@@ -6023,7 +6759,7 @@ export default function FleetApp() {
                         {/* Right Sidebar (Fleet Summary) */}
                         <div className="bg-[#0f172a] rounded-lg shadow-sm border border-slate-800 overflow-hidden flex flex-col min-h-[480px] max-h-[600px] xl:max-h-full">
                           <div className="p-3 border-b border-slate-800 bg-slate-900 flex items-center justify-between shrink-0">
-                            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wide flex-shrink-0">Fleet summary</h3>
+                            <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-wide flex-shrink-0">Fleet summary</h3>
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() => {
@@ -6053,7 +6789,7 @@ export default function FleetApp() {
                             </div>
                           </div>
                           <div className="flex-1 overflow-x-auto overflow-y-auto custom-scrollbar bg-slate-950 text-white p-2">
-                            <table className="w-full text-left text-xs font-sans border-collapse">
+                            <table className="w-full text-left text-[11px] font-sans border-collapse">
                               <thead>
                                 <tr className="border-b border-white/10 text-slate-400 bg-slate-950">
                                   <th className="py-3 px-2 font-bold whitespace-nowrap min-w-[100px] sticky left-0 z-10 bg-slate-950 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.5)]">Vehicle</th>
@@ -6088,11 +6824,11 @@ export default function FleetApp() {
                         {/* Profit Calculation Card */}
                         <div className="bg-[#0f172a] border border-slate-800 rounded-lg p-4 text-white flex flex-col justify-between shadow-sm">
                           <div className="border-b border-slate-800 pb-2 mb-3 flex items-center justify-between">
-                            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest">Profit equation</h3>
+                            <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Profit equation</h3>
                             <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider font-mono">Formula: Rev - Cost</span>
                           </div>
 
-                          <div className="space-y-2 text-sm font-sans">
+                          <div className="space-y-2 text-[11px] font-sans">
                             <div className="flex justify-between items-center">
                               <span className="text-slate-400">Total Revenue</span>
                               <span className="font-bold text-emerald-400">Rs. {adminData.kpis.totalSales.toLocaleString()}</span>
@@ -6114,7 +6850,7 @@ export default function FleetApp() {
                             </div>
 
                             <div className="border-t border-slate-800 my-2 pt-2 flex justify-between items-center">
-                              <span className="text-sm font-black tracking-wider text-slate-400 uppercase">Profit</span>
+                              <span className="text-[11px] font-black tracking-wider text-slate-400 uppercase">Profit</span>
                               <span className={cn(
                                 "text-base font-black font-mono",
                                 adminData.kpis.netIncome >= 0 ? "text-emerald-400" : "text-rose-500"
@@ -6138,16 +6874,16 @@ export default function FleetApp() {
                     <div className="glass-card overflow-hidden">
                       <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
                         <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Top 10 Vehicles by Sales</h3>
-                        <Car className="w-4 h-4 text-emerald-500" />
+                        <Car className="w-3.5 h-3.5 text-emerald-500" />
                       </div>
                       <div className="divide-y divide-white/5">
                         {[...(adminData.tables.topVehicles || [])].sort((a: any, b: any) => (b.sales || 0) - (a.sales || 0)).slice(0, 10).map((v: any, i: number) => (
-                          <div key={i} className="px-6 py-4 flex items-center justify-between hover:bg-white/5 transition-colors">
+                          <div key={i} className="px-4 py-2 flex items-center justify-between hover:bg-white/5 transition-colors">
                             <div className="flex items-center gap-3">
                               <span className="text-[10px] font-black text-slate-500">#{i + 1}</span>
-                              <span className="text-xs font-bold text-white">{v.vehicle}</span>
+                              <span className="text-[11px] font-bold text-white">{v.vehicle}</span>
                             </div>
-                            <span className="text-xs font-black text-emerald-500">Rs. {v.sales.toLocaleString()}</span>
+                            <span className="text-[11px] font-black text-emerald-500">Rs. {v.sales.toLocaleString()}</span>
                           </div>
                         ))}
                       </div>
@@ -6156,16 +6892,16 @@ export default function FleetApp() {
                     <div className="glass-card overflow-hidden">
                       <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
                         <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Top 10 Drivers by Sales</h3>
-                        <Users className="w-4 h-4 text-blue-500" />
+                        <Users className="w-3.5 h-3.5 text-blue-500" />
                       </div>
                       <div className="divide-y divide-white/5">
                         {adminData.tables.topDrivers.map((d: any, i: number) => (
-                          <div key={i} className="px-6 py-4 flex items-center justify-between hover:bg-white/5 transition-colors">
+                          <div key={i} className="px-4 py-2 flex items-center justify-between hover:bg-white/5 transition-colors">
                             <div className="flex items-center gap-3">
                               <span className="text-[10px] font-black text-slate-500">#{i + 1}</span>
-                              <span className="text-xs font-bold text-white">{adminData.driverNames?.[d.driver] || d.driver}</span>
+                              <span className="text-[11px] font-bold text-white">{adminData.driverNames?.[d.driver] || d.driver}</span>
                             </div>
-                            <span className="text-xs font-black text-blue-500">Rs. {d.sales.toLocaleString()}</span>
+                            <span className="text-[11px] font-black text-blue-500">Rs. {d.sales.toLocaleString()}</span>
                           </div>
                         ))}
                       </div>
@@ -6192,7 +6928,7 @@ export default function FleetApp() {
                             value={adminFilters.endDate}
                             onChange={(e) => setAdminFilters({ ...adminFilters, endDate: e.target.value })}
                           />
-                          <History className="w-4 h-4 text-emerald-500 ml-1 shrink-0" />
+                          <History className="w-3.5 h-3.5 text-emerald-500 ml-1 shrink-0" />
                         </div>
                       </div>
                     </div>
@@ -6204,7 +6940,7 @@ export default function FleetApp() {
                       >
                         <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
                           <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fuel Summary</h3>
-                          <Activity className="w-4 h-4 text-emerald-500" />
+                          <Activity className="w-3.5 h-3.5 text-emerald-500" />
                         </div>
                         <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 200px)' }}>
                           <table className="w-full text-left">
@@ -6244,7 +6980,7 @@ export default function FleetApp() {
                       >
                         <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
                           <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Fleet Summaries</h3>
-                          <History className="w-4 h-4 text-emerald-500" />
+                          <History className="w-3.5 h-3.5 text-emerald-500" />
                         </div>
                         <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 200px)' }}>
                           <table className="w-full text-left">
@@ -6300,14 +7036,14 @@ export default function FleetApp() {
                                     {rows}
                                     {vehicles.length > 0 && (
                                       <tr className="bg-emerald-500/10 border-t-2 border-emerald-500/30">
-                                        <td className="px-4 py-4 text-xs font-black text-white whitespace-nowrap uppercase tracking-widest drop-shadow-md">Total</td>
-                                        <td className="px-4 py-4 text-xs font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalHireCount}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalCreditCount}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalCashCount}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-blue-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCreditIncome).toLocaleString()}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-rose-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCashIncome).toLocaleString()}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-blue-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCreditScDue).toLocaleString()}</td>
-                                        <td className="px-4 py-4 text-xs font-black text-rose-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCashScDue).toLocaleString()}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-white whitespace-nowrap uppercase tracking-widest drop-shadow-md">Total</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalHireCount}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalCreditCount}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-emerald-400 whitespace-nowrap text-right drop-shadow-md">{totalCashCount}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-blue-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCreditIncome).toLocaleString()}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-rose-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCashIncome).toLocaleString()}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-blue-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCreditScDue).toLocaleString()}</td>
+                                        <td className="px-4 py-4 text-[11px] font-black text-rose-400 whitespace-nowrap text-right drop-shadow-md">Rs. {Math.round(totalCashScDue).toLocaleString()}</td>
                                       </tr>
                                     )}
                                   </>
@@ -6327,14 +7063,14 @@ export default function FleetApp() {
                     animate={{ opacity: 1, y: 0 }}
                     className="glass-card overflow-hidden"
                   >
-                    <div className="p-4 border-b border-white/5 bg-white/5 flex flex-col 2xl:flex-row items-start 2xl:items-center justify-between gap-4">
-                      <div className="flex flex-col md:flex-row items-start md:items-center gap-4 md:gap-6 w-full 2xl:w-auto justify-between 2xl:justify-start">
-                        <div className="flex items-center gap-2 bg-slate-900/60 p-1 rounded-xl border border-white/5">
+                    <div className="p-2.5 border-b border-white/5 bg-white/5 flex flex-col 2xl:flex-row items-start 2xl:items-center justify-between gap-2.5">
+                      <div className="flex flex-col md:flex-row items-start md:items-center gap-3 md:gap-4 w-full 2xl:w-auto justify-between 2xl:justify-start">
+                        <div className="flex items-center gap-1.5 bg-slate-900/60 p-0.5 rounded-xl border border-white/5">
                           <button
                             type="button"
                             onClick={() => setFleetSubTab('fleet')}
                             className={cn(
-                              "px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer",
+                              "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer",
                               fleetSubTab === 'fleet' ? "bg-emerald-500 text-slate-950 shadow" : "text-slate-400 hover:text-white hover:bg-white/5"
                             )}
                           >
@@ -6347,13 +7083,13 @@ export default function FleetApp() {
                               fetchPaymentList();
                             }}
                             className={cn(
-                              "px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
+                              "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
                               fleetSubTab === 'payment-list' ? "bg-emerald-500 text-slate-950 shadow" : "text-slate-400 hover:text-white hover:bg-white/5"
                             )}
                           >
                             Payment List
                             <span className={cn(
-                              "px-1.5 py-0.2 rounded-full text-[9px] font-bold",
+                              "px-1.5 py-0.2 rounded-full text-[8.5px] font-bold",
                               fleetSubTab === 'payment-list' ? "bg-slate-950 text-white" : "bg-emerald-500/20 text-emerald-400"
                             )}>
                               {paymentList.filter((p: any) => String(p.status || 'Submitted').trim().toLowerCase() === 'submitted').length}
@@ -6363,7 +7099,7 @@ export default function FleetApp() {
                             type="button"
                             onClick={() => setFleetSubTab('not-paid-hires')}
                             className={cn(
-                              "px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
+                              "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap",
                               fleetSubTab === 'not-paid-hires' ? "bg-emerald-500 text-slate-950 shadow" : "text-slate-400 hover:text-white hover:bg-white/5"
                             )}
                           >
@@ -6598,7 +7334,7 @@ export default function FleetApp() {
                             <thead className="sticky top-0 z-20 bg-slate-900 shadow-md">
                               <tr className="border-b border-white/5 bg-white/[0.02]">
                                 {['FR Ref', 'Trip Ref', 'Lak End Date', 'Driver Code', 'Driver Name', 'Vehicle', 'Final Price'].map((h) => (
-                                  <th key={h} className="py-2.5 px-6 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">
+                                  <th key={h} className="py-2 px-4 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">
                                     {h}
                                   </th>
                                 ))}
@@ -6607,7 +7343,7 @@ export default function FleetApp() {
                             <tbody className="divide-y divide-white/5">
                               {notPaidRows.length === 0 ? (
                                 <tr>
-                                  <td colSpan={7} className="py-16 text-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+                                  <td colSpan={7} className="py-12 text-center text-slate-500 text-[11px] font-bold uppercase tracking-wider">
                                     {fetchingAdmin ? 'Loading Not Paid Hires...' : 'No Lak End Time exceeded unpaid hires found'}
                                   </td>
                                 </tr>
@@ -6618,25 +7354,25 @@ export default function FleetApp() {
                                   const hasPrice = rawPrice !== '' && !isNaN(numPrice);
                                   return (
                                     <tr key={r.rf || idx} className="transition-colors hover:bg-white/5">
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-white">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-bold text-white">
                                         {r.rf || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-mono text-slate-300">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-mono text-slate-300">
                                         {r.tripRef || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-medium text-rose-400">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-medium text-rose-400">
                                         {r.lakEndTime || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-mono font-bold text-emerald-400">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-mono font-bold text-emerald-400">
                                         {r.driverId || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap text-white font-medium">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-white font-medium">
                                         {r.driverName || r.driverId || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-300 font-medium">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-slate-300 font-medium">
                                         {r.vehicle || '-'}
                                       </td>
-                                      <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-emerald-400">
+                                      <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-bold text-emerald-400">
                                         {hasPrice ? `Rs. ${numPrice.toLocaleString()}` : '-'}
                                       </td>
                                     </tr>
@@ -6653,7 +7389,7 @@ export default function FleetApp() {
                           <thead className="sticky top-0 z-20 bg-slate-900 shadow-md">
                             <tr className="border-b border-white/5 bg-white/[0.02]">
                               {['Ref', 'Trip Ref', 'Driver', 'Vehicle', 'Final Price', 'Receipt Value', 'Balance', 'Receipt Image', 'Comments', 'Submitted Date', 'Status', 'Approved / Rejected By', 'Actions'].map((h) => (
-                                <th key={h} className="py-2.5 px-6 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">
+                                <th key={h} className="py-2 px-4 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">
                                   {h}
                                 </th>
                               ))}
@@ -6662,7 +7398,7 @@ export default function FleetApp() {
                           <tbody className="divide-y divide-white/5">
                             {filteredPaymentList.length === 0 ? (
                               <tr>
-                                <td colSpan={13} className="py-16 text-center text-slate-500 text-xs font-bold uppercase tracking-wider">
+                                <td colSpan={13} className="py-12 text-center text-slate-500 text-[11px] font-bold uppercase tracking-wider">
                                   {loadingPaymentList ? 'Loading Payment List...' : (paymentSearch || paymentStatusFilter !== 'All') ? 'No matching bank receipts found' : 'No bank receipts found'}
                                 </td>
                               </tr>
@@ -6686,26 +7422,26 @@ export default function FleetApp() {
 
                                 return (
                                 <tr key={p._id || idx} className="transition-colors group hover:bg-white/5">
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-white">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-bold text-white">
                                     {p.reference}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-400 font-mono">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-slate-400 font-mono">
                                     {p.tripRef || '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap text-white font-medium">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-white font-medium">
                                     {p.driverId || '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-300 font-medium">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-slate-300 font-medium">
                                     {p.vehicle || '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-sky-400">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-bold text-sky-400">
                                     {hasPrice ? `Rs. ${cleanPriceNum.toLocaleString()}` : (finalPriceRaw || '-')}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap font-bold text-emerald-400">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap font-bold text-emerald-400">
                                     Rs. {Number(p.receiptValue || 0).toLocaleString()}
                                   </td>
                                   <td className={cn(
-                                    "py-2.5 px-6 text-xs whitespace-nowrap font-bold",
+                                    "py-1.5 px-4 text-[11px] whitespace-nowrap font-bold",
                                     hasPrice ? (
                                       (Number(p.receiptValue || 0) - cleanPriceNum) === 0 ? "text-emerald-400" :
                                       (Number(p.receiptValue || 0) - cleanPriceNum) > 0 ? "text-amber-400" : "text-purple-400"
@@ -6715,27 +7451,27 @@ export default function FleetApp() {
                                       `Rs. ${(Math.round((Number(p.receiptValue || 0) - cleanPriceNum) * 100) / 100).toLocaleString()}`
                                     ) : '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap">
                                     {p.imageDataUrl ? (
                                       <button
                                         type="button"
                                         onClick={() => setFullscreenImage({ url: p.imageDataUrl, name: p.imageName || `${p.reference} Bank Receipt` })}
-                                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 transition-colors text-xs font-bold cursor-pointer"
+                                        className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 transition-colors text-[10px] font-bold cursor-pointer"
                                       >
-                                        <Camera className="w-3.5 h-3.5" />
+                                        <Camera className="w-3 h-3" />
                                         <span>View Receipt</span>
                                       </button>
                                     ) : (
                                       <span className="text-slate-500">-</span>
                                     )}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs text-slate-300 max-w-xs truncate" title={p.comments}>
+                                  <td className="py-1.5 px-4 text-[11px] text-slate-300 max-w-xs truncate" title={p.comments}>
                                     {p.comments || '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-400 font-mono">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-slate-400 font-mono">
                                     {p.createdAt ? new Date(p.createdAt).toLocaleString('sv-SE').replace('T', ' ') : '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap">
                                     <div className="flex flex-col items-start gap-0.5">
                                       <span
                                         title={p.status === 'Rejected' && p.rejectionReason ? `Reason: ${p.rejectionReason}` : undefined}
@@ -6755,24 +7491,24 @@ export default function FleetApp() {
                                       )}
                                     </div>
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap text-slate-300 font-medium">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap text-slate-300 font-medium">
                                     {p.reviewedBy || '-'}
                                   </td>
-                                  <td className="py-2.5 px-6 text-xs whitespace-nowrap">
-                                    <div className="flex items-center gap-2">
+                                  <td className="py-1.5 px-4 text-[11px] whitespace-nowrap">
+                                    <div className="flex items-center gap-1.5">
                                       <button
                                         type="button"
                                         disabled={updatingPaymentId === p._id || p.status === 'Approved' || p.status === 'Rejected'}
                                         onClick={() => handleUpdatePaymentStatus(p._id, 'Approved', p.reference)}
                                         className={cn(
-                                          "px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all",
+                                          "px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all",
                                           p.status === 'Approved' || p.status === 'Rejected'
                                             ? "bg-emerald-500/10 text-emerald-400/40 border border-emerald-500/10 cursor-not-allowed opacity-50"
                                             : "bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 shadow-sm border border-emerald-500/30 cursor-pointer"
                                         )}
                                         title={p.status === 'Approved' || p.status === 'Rejected' ? `Already ${p.status}${p.reviewedBy ? ` by ${p.reviewedBy}` : ''}` : "Approve Payment"}
                                       >
-                                        {updatingPaymentId === p._id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                        {updatingPaymentId === p._id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
                                         <span>Approve</span>
                                       </button>
                                       <button
@@ -6783,14 +7519,14 @@ export default function FleetApp() {
                                           setRejectReasonText('');
                                         }}
                                         className={cn(
-                                          "px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-all",
+                                          "px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all",
                                           p.status === 'Approved' || p.status === 'Rejected'
                                             ? "bg-rose-500/10 text-rose-400/40 border border-rose-500/10 cursor-not-allowed opacity-50"
                                             : "bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white shadow-sm border border-rose-500/30 cursor-pointer"
                                         )}
                                         title={p.status === 'Approved' || p.status === 'Rejected' ? `Already ${p.status}${p.reviewedBy ? ` by ${p.reviewedBy}` : ''}` : "Reject Payment"}
                                       >
-                                        <X className="w-3.5 h-3.5" />
+                                        <X className="w-3 h-3" />
                                         <span>Reject</span>
                                       </button>
                                     </div>
@@ -6817,8 +7553,8 @@ export default function FleetApp() {
                               'Actions'
                             ].map(h => (
                               <th key={h} className={cn(
-                                "py-2 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap",
-                                (h === 'Status' || h === 'STAFF COMMENT') ? "px-2 sm:px-6" : "px-6",
+                                "py-1.5 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap",
+                                (h === 'Status' || h === 'STAFF COMMENT') ? "px-2 sm:px-4" : "px-4",
                                 h === 'Actions' ? "sticky right-0 z-10 bg-slate-900 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5" : ""
                               )}>
                                 {h === 'STAFF COMMENT' ? (
@@ -6910,8 +7646,8 @@ export default function FleetApp() {
                                     <td
                                       key={idx}
                                       className={cn(
-                                        "py-2 text-xs whitespace-nowrap",
-                                        (idx === 0 || idx === 'staff_comment') ? "px-2 sm:px-6" : "px-6",
+                                        "py-1.5 text-[11px] whitespace-nowrap",
+                                        (idx === 0 || idx === 'staff_comment') ? "px-2 sm:px-4" : "px-4",
                                         hasMismatch && idx === 6 ? "font-bold" : ""
                                       )}
                                       title={cellTooltip}
@@ -6942,7 +7678,7 @@ export default function FleetApp() {
                                               const words = commentStr ? commentStr.split(/\s+/) : [];
                                               const preview = words.length > 4 ? words.slice(0, 4).join(' ') + '...' : commentStr;
                                               return (
-                                                <span className="text-white text-xs" title={String(commentVal)}>
+                                                <span className="text-white text-[11px]" title={String(commentVal)}>
                                                   {preview}
                                                 </span>
                                               );
@@ -7042,7 +7778,7 @@ export default function FleetApp() {
                                           <div
                                             className={cn(
                                               "pointer-events-none flex items-center justify-center font-black leading-none text-center",
-                                              "w-5 h-5 rounded-full text-[10px] sm:w-auto sm:h-auto sm:px-2 sm:py-1 sm:text-[8px] sm:uppercase sm:tracking-widest",
+                                              "w-3.5 h-3.5 rounded-full text-[10px] sm:w-auto sm:h-auto sm:px-2 sm:py-1 sm:text-[8px] sm:uppercase sm:tracking-widest",
                                               (t.values[idx as number] || 'Pending') === 'Approved' ? "bg-green-300 text-green-900" :
                                                 (t.values[idx as number] || 'Pending') === 'Cancelled' ? "bg-red-500 text-white" :
                                                   "bg-yellow-200 text-yellow-900"
@@ -7278,7 +8014,7 @@ export default function FleetApp() {
                                   );
                                 })}
                                 <td className={cn(
-                                  "px-6 py-2 text-xs whitespace-nowrap sticky right-0 bg-slate-900 group-hover:bg-slate-800 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 transition-colors",
+                                  "px-6 py-2 text-[11px] whitespace-nowrap sticky right-0 bg-slate-900 group-hover:bg-slate-800 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 transition-colors",
                                   activeActionRowRef === t.rf ? "z-50" : "z-10"
                                 )}>
                                   <div className="relative group/action">
@@ -7291,7 +8027,7 @@ export default function FleetApp() {
                                       className="p-2 hover:bg-white/10 rounded-full transition-colors cursor-pointer outline-none active:scale-95"
                                       title="Actions"
                                     >
-                                      <MoreVertical className="w-4 h-4 text-slate-400 hover:text-white transition-colors" />
+                                      <MoreVertical className="w-3.5 h-3.5 text-slate-400 hover:text-white transition-colors" />
                                     </button>
 
                                     {activeActionRowRef === t.rf && (
@@ -7316,7 +8052,7 @@ export default function FleetApp() {
                                           setActiveActionRowRef(null);
                                           setViewingTrip(t);
                                         }}
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-sky-400 rounded-lg w-full text-left text-xs font-bold transition-colors cursor-pointer"
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-sky-400 rounded-lg w-full text-left text-[11px] font-bold transition-colors cursor-pointer"
                                       >
                                         <Eye className="w-3.5 h-3.5" /> View Trip
                                       </button>
@@ -7333,7 +8069,7 @@ export default function FleetApp() {
                                             setViewingImages({ rf: t.rf, images: [], loading: false });
                                           }
                                         }}
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-emerald-400 rounded-lg w-full text-left text-xs font-bold transition-colors cursor-pointer"
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-emerald-400 rounded-lg w-full text-left text-[11px] font-bold transition-colors cursor-pointer"
                                       >
                                         <ImageIcon className="w-3.5 h-3.5" /> Proofs {t.imageCount !== undefined ? `(${t.imageCount})` : ''}
                                       </button>
@@ -7358,7 +8094,7 @@ export default function FleetApp() {
                                           cleanComments = cleanComments.toString().replace(/\(Fuel - (.*?)\)/g, '').replace(/\(Fuel Meter:\s*([\d.]+)\s*KM\)/ig, '').trim();
                                           setEditingTrip({ ...t, fMeter, fLiters, cleanComments });
                                         }}
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-emerald-400 rounded-lg w-full text-left text-xs font-bold transition-colors cursor-pointer"
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-emerald-400 rounded-lg w-full text-left text-[11px] font-bold transition-colors cursor-pointer"
                                       >
                                         <Edit className="w-3.5 h-3.5" /> Edit Trip
                                       </button>
@@ -7368,7 +8104,7 @@ export default function FleetApp() {
                                           setActiveActionRowRef(null);
                                           handleDeleteFleetRow(t.rf);
                                         }}
-                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-red-400 rounded-lg w-full text-left text-xs font-bold transition-colors cursor-pointer"
+                                        className="flex items-center gap-2 px-3 py-2 hover:bg-white/5 text-red-400 rounded-lg w-full text-left text-[11px] font-bold transition-colors cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" /> Delete Trip
                                       </button>
@@ -7400,32 +8136,32 @@ export default function FleetApp() {
                 <div className="glass-card p-6">
                   <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center gap-3">
-                      <Users className="w-5 h-5 text-emerald-500" />
-                      <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">Driver Management</h3>
+                      <Users className="w-3.5 h-3.5 text-emerald-500" />
+                      <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Driver Management</h3>
                     </div>
                     <button
                       onClick={() => setAddingDriver({ username: '', password: '', name: '', phone: '', role: 'driver', status: 'Active', vehicle: 'Unassigned' })}
-                      className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl text-xs font-black transition-colors uppercase tracking-wider shadow-lg shadow-emerald-500/20"
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl text-[11px] font-black transition-colors uppercase tracking-wider shadow-lg shadow-emerald-500/20"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5" />
                       Add Driver
                     </button>
                   </div>
 
                   <div className="flex flex-col md:flex-row gap-4 mb-6">
                     <div className="flex-1 relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                       <input
                         type="text"
                         placeholder="Search drivers..."
-                        className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 pl-9 pr-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                        className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 pl-9 pr-4 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
                         value={driverManageFilters.search}
                         onChange={(e) => setDriverManageFilters({ ...driverManageFilters, search: e.target.value })}
                       />
                     </div>
                     <div className="flex flex-wrap gap-4">
                       <select
-                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-[11px] text-white focus:outline-none focus:border-emerald-500"
                         value={driverManageFilters.driver}
                         onChange={(e) => setDriverManageFilters({ ...driverManageFilters, driver: e.target.value })}
                       >
@@ -7435,7 +8171,7 @@ export default function FleetApp() {
                         ))}
                       </select>
                       <select
-                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-[11px] text-white focus:outline-none focus:border-emerald-500"
                         value={driverManageFilters.status}
                         onChange={(e) => setDriverManageFilters({ ...driverManageFilters, status: e.target.value })}
                       >
@@ -7444,7 +8180,7 @@ export default function FleetApp() {
                         <option value="Inactive">Inactive</option>
                       </select>
                       <select
-                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="bg-slate-900/50 border border-white/10 rounded-xl px-4 py-2 text-[11px] text-white focus:outline-none focus:border-emerald-500"
                         value={driverManageFilters.vehicle}
                         onChange={(e) => setDriverManageFilters({ ...driverManageFilters, vehicle: e.target.value })}
                       >
@@ -7464,7 +8200,7 @@ export default function FleetApp() {
                           <tr className="border-b border-white/5 bg-white/[0.02]">
                             {['User Name', 'Password', 'Role', 'Name', 'Phone Number', 'Assigned Vehicle', 'Status', 'Actions'].map(h => (
                               <th key={h} className={cn(
-                                "px-10 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap",
+                                "px-4 py-1.5 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap",
                                 h === 'Actions' ? "sticky right-0 z-10 bg-slate-900 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 w-[1%]" : "",
                                 h === 'Name' ? "w-full" : ""
                               )}>
@@ -7504,12 +8240,12 @@ export default function FleetApp() {
 
                             return (
                               <tr key={i} className="hover:bg-white/5 transition-colors group">
-                                <td className="px-10 py-2 text-xs font-bold text-emerald-500 whitespace-nowrap">{driver.username}</td>
-                                <td className="px-10 py-2 text-xs font-mono text-slate-400 whitespace-nowrap">{driver.password}</td>
-                                <td className="px-10 py-2 text-xs font-bold text-indigo-400 whitespace-nowrap">{driver.role}</td>
-                                <td className="px-10 py-2 text-xs font-bold text-white whitespace-nowrap">{driver.name || '-'}</td>
-                                <td className="px-10 py-2 text-xs text-slate-400 whitespace-nowrap">{driver.phone || '-'}</td>
-                                <td className="px-10 py-2 text-xs whitespace-nowrap">
+                                <td className="px-4 py-1.5 text-[11px] font-bold text-emerald-500 whitespace-nowrap">{driver.username}</td>
+                                <td className="px-4 py-1.5 text-[11px] font-mono text-slate-400 whitespace-nowrap">{driver.password}</td>
+                                <td className="px-4 py-1.5 text-[11px] font-bold text-indigo-400 whitespace-nowrap">{driver.role}</td>
+                                <td className="px-4 py-1.5 text-[11px] font-bold text-white whitespace-nowrap">{driver.name || '-'}</td>
+                                <td className="px-4 py-1.5 text-[11px] text-slate-400 whitespace-nowrap">{driver.phone || '-'}</td>
+                                <td className="px-4 py-1.5 text-[11px] whitespace-nowrap">
                                   <span className={cn(
                                     "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider",
                                     assignedVehicle === 'Unassigned' ? "bg-white/5 text-slate-500" : "bg-sky-500/10 text-sky-500 border border-sky-500/20"
@@ -7517,7 +8253,7 @@ export default function FleetApp() {
                                     {assignedVehicle}
                                   </span>
                                 </td>
-                                <td className="px-10 py-2 text-xs whitespace-nowrap">
+                                <td className="px-4 py-1.5 text-[11px] whitespace-nowrap">
                                   <span className={cn(
                                     "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider",
                                     driver.status === 'Active' ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"
@@ -7525,7 +8261,7 @@ export default function FleetApp() {
                                     {driver.status}
                                   </span>
                                 </td>
-                                <td className="px-10 py-2 text-xs w-[1%] whitespace-nowrap flex items-center gap-2 sticky right-0 z-10 bg-slate-900 group-hover:bg-slate-800 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 transition-colors">
+                                <td className="px-4 py-1.5 text-[11px] w-[1%] whitespace-nowrap flex items-center gap-2 sticky right-0 z-10 bg-slate-900 group-hover:bg-slate-800 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 transition-colors">
                                   <button
                                     onClick={() => setViewingDriver(driver)}
                                     className="flex items-center gap-1 px-2.5 py-1 bg-sky-500/10 hover:bg-sky-500 text-sky-500 hover:text-black border border-sky-500/20 rounded-lg text-[10px] font-black transition-colors uppercase tracking-wider"
@@ -7555,7 +8291,7 @@ export default function FleetApp() {
                       </table>
                     </div>
                   ) : (
-                    <p className="text-slate-400 text-xs">No driver data available. Please refresh the dashboard.</p>
+                    <p className="text-slate-400 text-[11px]">No driver data available. Please refresh the dashboard.</p>
                   )}
                 </div>
               </motion.div>
@@ -7570,16 +8306,16 @@ export default function FleetApp() {
                 <div className="glass-card overflow-hidden">
                   <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between flex-wrap gap-4">
                     <div className="flex items-center gap-3">
-                      <IdCard className="w-5 h-5 text-emerald-500" />
+                      <IdCard className="w-3.5 h-3.5 text-emerald-500" />
                       <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Account Sheet Data</h3>
                     </div>
                     <div className="flex items-center gap-2 flex-1 max-w-md ml-auto">
                       <div className="relative w-full">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
                         <input
                           type="text"
                           placeholder="Search records..."
-                          className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 pl-9 pr-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                          className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 pl-9 pr-4 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
                           value={accountSearch}
                           onChange={(e) => setAccountSearch(e.target.value)}
                         />
@@ -7599,7 +8335,7 @@ export default function FleetApp() {
                         className="p-2 rounded-lg hover:bg-white/5 transition-all text-slate-400 hover:text-white"
                         title="Refresh Data"
                       >
-                        <RefreshCw className={cn("w-4 h-4", fetchingAccountData && "animate-spin")} />
+                        <RefreshCw className={cn("w-3.5 h-3.5", fetchingAccountData && "animate-spin")} />
                       </button>
                     </div>
                   </div>
@@ -7607,7 +8343,7 @@ export default function FleetApp() {
                   {fetchingAccountData ? (
                     <div className="p-20 flex flex-col items-center justify-center space-y-4">
                       <Loader2 className="w-12 h-12 text-emerald-500 animate-spin" />
-                      <p className="text-slate-400 font-black tracking-widest text-xs uppercase">Loading Account Data...</p>
+                      <p className="text-slate-400 font-black tracking-widest text-[11px] uppercase">Loading Account Data...</p>
                     </div>
                   ) : accountSheetData?.data?.length > 0 ? (
                     <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 200px)', height: 'calc(100vh - 200px)' }}>
@@ -7620,7 +8356,7 @@ export default function FleetApp() {
                               'Journey Type', 'Start Meter', 'End Meter', 'No. of KMs', 'Distance', 'Final Price',
                               'Trip Status', 'Driver Code'
                             ]).map((h: string, idx: number) => (
-                              <th key={`${h}-${idx}`} className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">{h}</th>
+                              <th key={`${h}-${idx}`} className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">{h}</th>
                             ))}
                           </tr>
                         </thead>
@@ -7632,7 +8368,7 @@ export default function FleetApp() {
                                   const headerName = accountSheetData?.headers?.[idx];
                                   const isStatus = headerName === 'Status' || headerName === 'Trip Status';
                                   return (
-                                    <td key={idx} className="px-6 py-4 text-[10px] whitespace-nowrap">
+                                    <td key={idx} className="px-4 py-2 text-[10px] whitespace-nowrap">
                                       {isStatus ? (
                                         <span className={cn(
                                           "px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest",
@@ -7676,14 +8412,14 @@ export default function FleetApp() {
                           disabled={accountSheetData.pagination.page === 1}
                           className="p-2 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                         >
-                          <ChevronLeft className="w-4 h-4" />
+                          <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => setAdminPage(prev => Math.min(accountSheetData.pagination.totalPages, prev + 1))}
                           disabled={accountSheetData.pagination.page === accountSheetData.pagination.totalPages}
                           className="p-2 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                         >
-                          <ChevronRight className="w-4 h-4" />
+                          <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -7705,13 +8441,13 @@ export default function FleetApp() {
                 <div className="flex gap-2 p-1 bg-slate-900 border border-white/5 rounded-xl w-full max-w-md mb-6">
                   <button
                     onClick={() => setAdminMessageTab('sent')}
-                    className={cn("flex-1 py-3 text-xs font-black uppercase tracking-widest rounded-lg transition-all", adminMessageTab === 'sent' ? "bg-emerald-600 text-white shadow-lg" : "text-slate-400 hover:text-white")}
+                    className={cn("flex-1 py-3 text-[11px] font-black uppercase tracking-widest rounded-lg transition-all", adminMessageTab === 'sent' ? "bg-emerald-600 text-white shadow-lg" : "text-slate-400 hover:text-white")}
                   >
                     Sent Box
                   </button>
                   <button
                     onClick={() => setAdminMessageTab('inbox')}
-                    className={cn("flex-1 py-3 text-xs font-black uppercase tracking-widest rounded-lg transition-all", adminMessageTab === 'inbox' ? "bg-emerald-600 text-white shadow-lg" : "text-slate-400 hover:text-white")}
+                    className={cn("flex-1 py-3 text-[11px] font-black uppercase tracking-widest rounded-lg transition-all", adminMessageTab === 'inbox' ? "bg-emerald-600 text-white shadow-lg" : "text-slate-400 hover:text-white")}
                   >
                     Inbox
                   </button>
@@ -7732,7 +8468,7 @@ export default function FleetApp() {
                     {fetchingMessages ? (
                       <div className="p-20 flex flex-col items-center justify-center space-y-4">
                         <Loader2 className="w-12 h-12 text-blue-500 animate-spin" />
-                        <p className="text-slate-400 font-black tracking-widest text-xs uppercase">Loading Messages...</p>
+                        <p className="text-slate-400 font-black tracking-widest text-[11px] uppercase">Loading Messages...</p>
                       </div>
                     ) : (() => {
                       const isAdminMsg = (m: any) => m.sender === 'Admin' || (!m.sender && !m.driverName && !m.phoneNumber);
@@ -7741,7 +8477,7 @@ export default function FleetApp() {
                         return (
                           <div className="p-10 flex flex-col items-center justify-center text-center gap-3">
                             <MessageSquare className="w-8 h-8 text-slate-600" />
-                            <p className="text-slate-500 text-xs font-bold uppercase tracking-widest">No sent messages</p>
+                            <p className="text-slate-500 text-[11px] font-bold uppercase tracking-widest">No sent messages</p>
                           </div>
                         );
                       }
@@ -7763,7 +8499,7 @@ export default function FleetApp() {
                           {groupedAdminSent.map((msg: any, i: number) => (
                             <div key={i} className="bg-slate-900/50 border border-white/5 p-4 rounded-xl flex flex-col md:flex-row justify-between gap-4 group hover:bg-white/5 transition-colors">
                               <div className="space-y-2">
-                                <p className="text-xs font-medium text-slate-200 whitespace-pre-wrap">"{msg.message}"</p>
+                                <p className="text-[11px] font-medium text-slate-200 whitespace-pre-wrap">"{msg.message}"</p>
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="text-[10px] font-bold text-emerald-400 mb-2 uppercase tracking-widest">{msg.timestamp}</span>
                                   <span className="text-slate-600 text-[10px]">â€¢</span>
@@ -7782,13 +8518,13 @@ export default function FleetApp() {
                   <div className="glass-card overflow-hidden">
                     <div className="p-4 border-b border-white/5 bg-white/5 flex items-center justify-between">
                       <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Driver Messages</h3>
-                      <MessageSquare className="w-4 h-4 text-emerald-500" />
+                      <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
                     </div>
 
                     {fetchingMessages ? (
                       <div className="p-20 flex flex-col items-center justify-center space-y-4">
                         <Loader2 className="w-12 h-12 text-blue-500 animate-spin" />
-                        <p className="text-slate-400 font-black tracking-widest text-xs uppercase">Loading Messages...</p>
+                        <p className="text-slate-400 font-black tracking-widest text-[11px] uppercase">Loading Messages...</p>
                       </div>
                     ) : (messagesData?.messages || []).filter((m: any) => !(m.sender === 'Admin' || (!m.sender && !m.driverName && !m.phoneNumber))).length > 0 ? (
                       <div className="overflow-x-auto">
@@ -7796,14 +8532,14 @@ export default function FleetApp() {
                           <thead>
                             <tr className="border-b border-white/5 bg-white/[0.02]">
                               {['Status', 'Driver ID', 'Driver Name', 'Message Preview', 'Actions'].map(h => (
-                                <th key={h} className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">{h}</th>
+                                <th key={h} className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">{h}</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-white/5">
                             {(messagesData?.messages || []).filter((m: any) => !(m.sender === 'Admin' || (!m.sender && !m.driverName && !m.phoneNumber))).map((msg: any, i: number) => (
                               <tr key={i} className={cn("hover:bg-white/5 transition-colors group", !msg.isRead && "bg-blue-500/[0.02]")}>
-                                <td className="px-6 py-4">
+                                <td className="px-4 py-2">
                                   <span className={cn(
                                     "px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest",
                                     msg.isRead ? "bg-slate-500/10 text-slate-500" : "bg-blue-500 text-white shadow-lg shadow-blue-500/20"
@@ -7811,10 +8547,10 @@ export default function FleetApp() {
                                     {msg.isRead ? 'READ' : 'NEW'}
                                   </span>
                                 </td>
-                                <td className="px-6 py-4 text-[10px] font-bold text-white">{msg.driverId}</td>
-                                <td className="px-6 py-4 text-[10px] font-bold text-slate-300">{msg.driverName || '-'}</td>
-                                <td className="px-6 py-4 text-[10px] text-slate-500 max-w-[200px] truncate italic">"{msg.message}"</td>
-                                <td className="px-6 py-4">
+                                <td className="px-4 py-2 text-[10px] font-bold text-white">{msg.driverId}</td>
+                                <td className="px-4 py-2 text-[10px] font-bold text-slate-300">{msg.driverName || '-'}</td>
+                                <td className="px-4 py-2 text-[10px] text-slate-500 max-w-[200px] truncate italic">"{msg.message}"</td>
+                                <td className="px-4 py-2">
                                   <button
                                     onClick={async () => {
                                       setSelectedMessage(msg);
@@ -7859,10 +8595,10 @@ export default function FleetApp() {
                           onClick={() => setShowAdminMessageModal(false)}
                           className="absolute top-4 right-4 text-slate-500 hover:text-white bg-slate-800 hover:bg-slate-700 p-2 rounded-full transition-colors"
                         >
-                          <X className="w-4 h-4" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                         <h3 className="text-lg font-black text-white uppercase tracking-widest flex items-center gap-2 mb-6">
-                          <MessageSquare className="w-5 h-5 text-emerald-500" />
+                          <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
                           Send Message to Drivers
                         </h3>
                         <div className="space-y-4">
@@ -7871,7 +8607,7 @@ export default function FleetApp() {
                             <div className="relative" ref={driverDropdownRef}>
                               <div
                                 onClick={() => setShowDriverDropdown(!showDriverDropdown)}
-                                className="w-full bg-slate-950 border border-emerald-500/20 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-500 transition-all cursor-pointer flex justify-between items-center hover:border-emerald-500/50"
+                                className="w-full bg-slate-950 border border-emerald-500/20 rounded-xl p-3 text-[11px] text-white focus:outline-none focus:border-emerald-500 transition-all cursor-pointer flex justify-between items-center hover:border-emerald-500/50"
                               >
                                 <span className="truncate text-slate-200">
                                   {adminMessageDriver.includes('All')
@@ -7895,10 +8631,10 @@ export default function FleetApp() {
                                       onClick={() => setAdminMessageDriver(['All'])}
                                       className="p-3 border-b border-white/5 cursor-pointer hover:bg-emerald-500/10 flex items-center gap-3 transition-colors"
                                     >
-                                      <div className={cn("w-4 h-4 rounded-[4px] border flex items-center justify-center transition-all", adminMessageDriver.includes('All') ? "bg-emerald-500 border-emerald-500" : "border-slate-600 bg-slate-900")}>
+                                      <div className={cn("w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center transition-all", adminMessageDriver.includes('All') ? "bg-emerald-500 border-emerald-500" : "border-slate-600 bg-slate-900")}>
                                         {adminMessageDriver.includes('All') && <CheckCircle2 className="w-3 h-3 text-black" />}
                                       </div>
-                                      <span className={cn("text-xs font-bold", adminMessageDriver.includes('All') ? "text-emerald-400" : "text-white")}>All Drivers</span>
+                                      <span className={cn("text-[11px] font-bold", adminMessageDriver.includes('All') ? "text-emerald-400" : "text-white")}>All Drivers</span>
                                     </div>
 
                                     {(adminData?.tables?.driversList || [])
@@ -7923,10 +8659,10 @@ export default function FleetApp() {
                                             }}
                                             className={cn("p-3 border-b border-white/5 cursor-pointer hover:bg-white/5 flex items-center gap-3 transition-colors", isSelected && "bg-emerald-500/5")}
                                           >
-                                            <div className={cn("w-4 h-4 rounded-[4px] border flex items-center justify-center transition-all", isSelected ? "bg-emerald-500 border-emerald-500" : "border-slate-600 bg-slate-900")}>
+                                            <div className={cn("w-3.5 h-3.5 rounded-[4px] border flex items-center justify-center transition-all", isSelected ? "bg-emerald-500 border-emerald-500" : "border-slate-600 bg-slate-900")}>
                                               {isSelected && <CheckCircle2 className="w-3 h-3 text-black" />}
                                             </div>
-                                            <span className={cn("text-xs", isSelected ? "font-medium text-emerald-400" : "font-normal text-slate-400")}>
+                                            <span className={cn("text-[11px]", isSelected ? "font-medium text-emerald-400" : "font-normal text-slate-400")}>
                                               {driver.name || d} ({d})
                                             </span>
                                           </div>
@@ -7940,7 +8676,7 @@ export default function FleetApp() {
                           <div>
                             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-2">Message</label>
                             <textarea
-                              className="w-full bg-slate-950 border border-white/5 rounded-xl p-4 text-sm text-white focus:outline-none focus:border-emerald-500 transition-all resize-none"
+                              className="w-full bg-slate-950 border border-white/5 rounded-xl p-4 text-[11px] text-white focus:outline-none focus:border-emerald-500 transition-all resize-none"
                               rows={5}
                               placeholder="Type your message here..."
                               value={adminMessageText}
@@ -7986,7 +8722,7 @@ export default function FleetApp() {
                               }
                             }}
                             disabled={!adminMessageText.trim() || adminMessageDriver.length === 0}
-                            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-widest rounded-xl transition-all"
+                            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-black uppercase tracking-widest rounded-xl transition-all"
                           >
                             SEND MESSAGE
                           </button>
@@ -8010,7 +8746,7 @@ export default function FleetApp() {
                           onClick={() => setSelectedMessage(null)}
                           className="absolute top-6 right-6 text-slate-500 hover:text-white transition-colors"
                         >
-                          <X className="w-5 h-5" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
 
                         <div className="flex items-center gap-4 mb-2">
@@ -8026,14 +8762,14 @@ export default function FleetApp() {
                         <div className="bg-white/5 p-4 rounded-2xl border border-white/5">
                           <div className="space-y-1">
                             <p className="text-[10px] text-slate-500 uppercase font-bold tracking-widest">Driver</p>
-                            <p className="text-sm font-bold text-white">{selectedMessage.driverName} ({selectedMessage.driverId})</p>
+                            <p className="text-[11px] font-bold text-white">{selectedMessage.driverName} ({selectedMessage.driverId})</p>
                           </div>
                         </div>
 
                         <div className="space-y-2">
                           <p className="text-[10px] text-slate-500 uppercase font-bold tracking-widest">Message Content</p>
                           <div className="bg-white/5 p-6 rounded-2xl border border-white/5 min-h-[150px]">
-                            <p className="text-slate-200 text-sm leading-relaxed italic">
+                            <p className="text-slate-200 text-[11px] leading-relaxed italic">
                               "{selectedMessage.message}"
                             </p>
                           </div>
@@ -8041,7 +8777,7 @@ export default function FleetApp() {
 
                         <button
                           onClick={() => setSelectedMessage(null)}
-                          className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl transition-all shadow-lg shadow-blue-600/20 uppercase tracking-widest text-xs"
+                          className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl transition-all shadow-lg shadow-blue-600/20 uppercase tracking-widest text-[11px]"
                         >
                           CLOSE MESSAGE
                         </button>
@@ -8062,14 +8798,14 @@ export default function FleetApp() {
                         disabled={messagesData.pagination.page === 1}
                         className="p-2 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                       >
-                        <ChevronLeft className="w-4 h-4" />
+                        <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => setAdminPage(prev => Math.min(messagesData.pagination.totalPages, prev + 1))}
                         disabled={messagesData.pagination.page === messagesData.pagination.totalPages}
                         className="p-2 rounded-lg border border-white/5 text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                       >
-                        <ChevronRight className="w-4 h-4" />
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -8097,7 +8833,7 @@ export default function FleetApp() {
                     <input
                       type="text"
                       placeholder="e.g. CBK-0647"
-                      className="w-full sm:w-48 input-field h-9 text-xs"
+                      className="w-full sm:w-48 input-field h-9 text-[11px]"
                       value={newVehicleNumber}
                       onChange={(e) => setNewVehicleNumber(e.target.value.toUpperCase())}
                     />
@@ -8158,18 +8894,18 @@ export default function FleetApp() {
                       <table className="w-full text-left">
                         <thead>
                           <tr className="border-b border-white/5 bg-white/[0.02]">
-                            <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/2">Vehicle Number</th>
-                            <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Commission Rate (%)</th>
-                            <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Actions</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/2">Vehicle Number</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Commission Rate (%)</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
                           {adminData.filterOptions.vehicles.map((vehicle: string) => (
                             <tr key={vehicle} className="hover:bg-white/5 transition-colors group">
-                              <td className="px-6 py-4 text-sm font-bold text-white">
+                              <td className="px-4 py-2 text-[11px] font-bold text-white">
                                 {vehicle}
                               </td>
-                              <td className="px-6 py-4">
+                              <td className="px-4 py-2">
                                 <div className="relative w-32">
                                   <input
                                     type="number"
@@ -8178,12 +8914,12 @@ export default function FleetApp() {
                                     placeholder="e.g. 10"
                                     value={vehicleCommissions[vehicle] !== undefined ? vehicleCommissions[vehicle] : ''}
                                     onChange={(e) => setVehicleCommissions(prev => ({ ...prev, [vehicle]: parseFloat(e.target.value) || 0 }))}
-                                    className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 px-4 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors pr-8"
+                                    className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 px-4 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors pr-8"
                                   />
-                                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">%</span>
+                                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">%</span>
                                 </div>
                               </td>
-                              <td className="px-6 py-4">
+                              <td className="px-4 py-2">
                                 <button
                                   onClick={async () => {
                                     try {
@@ -8250,13 +8986,13 @@ export default function FleetApp() {
                           <tbody className="divide-y divide-white/5">
                             {dailyRows.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-wider">
+                                <td colSpan={7} className="py-12 text-center text-slate-400 text-[11px] font-bold uppercase tracking-wider">
                                   No hires found for the selected date range
                                 </td>
                               </tr>
                             ) : (
                               dailyRows.map((r: any, idx: number) => (
-                                <tr key={r.rf || r.tripRef || idx} className="hover:bg-white/5 transition-colors text-xs">
+                                <tr key={r.rf || r.tripRef || idx} className="hover:bg-white/5 transition-colors text-[11px]">
                                   <td className="py-2.5 px-5 border-r border-white/5 font-mono font-bold text-white whitespace-nowrap">
                                     {r.tripRef}
                                   </td>
@@ -8397,7 +9133,7 @@ export default function FleetApp() {
                                     <td className="p-2 border-r border-white/5"></td>
                                     <td className="p-2 border-r border-white/5"></td>
                                     <td className="p-2 border-r border-white/5 text-emerald-400">CAB COMMISSION</td>
-                                    <td className="p-2 border-r border-white/5 whitespace-normal text-xs text-white" title={description}>{shortDescription}</td>
+                                    <td className="p-2 border-r border-white/5 whitespace-normal text-[11px] text-white" title={description}>{shortDescription}</td>
                                     <td className="p-2 border-r border-white/5"></td>
                                     <td className="p-2 border-r border-white/5"></td>
                                     <td className="p-2 border-r border-white/5 text-right font-bold text-white">{itemAmount}</td>
@@ -8545,7 +9281,7 @@ export default function FleetApp() {
                           <option value="credit">Credit Trips</option>
                         </select>
                       </div>
-                      <History className="w-4 h-4 text-emerald-500" />
+                      <History className="w-3.5 h-3.5 text-emerald-500" />
                     </div>
                     <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 300px)' }}>
                       <table className="w-full text-left border-collapse min-w-max">
@@ -8675,7 +9411,7 @@ export default function FleetApp() {
                         <div className="flex items-center gap-4">
                           <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tank wise fuel analyzing</h3>
                         </div>
-                        <Fuel className="w-4 h-4 text-emerald-500" />
+                        <Fuel className="w-3.5 h-3.5 text-emerald-500" />
                       </div>
                       <div className="overflow-x-auto overflow-y-auto custom-scrollbar" style={{ maxHeight: 'calc(100vh - 300px)' }}>
                         <table className="w-full text-left border-collapse min-w-max">
@@ -8862,7 +9598,7 @@ export default function FleetApp() {
                       <div className="bg-slate-900/50 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden">
                         <div className="p-4 border-b border-white/10 flex justify-between items-center bg-slate-800/50">
                           <h3 className="text-white font-semibold flex items-center gap-2">
-                            <Wallet className="w-4 h-4 text-emerald-400" />
+                            <Wallet className="w-3.5 h-3.5 text-emerald-400" />
                             Driver Salary
                           </h3>
                           <span className="text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">{salaryList.length} Records</span>
@@ -8886,7 +9622,7 @@ export default function FleetApp() {
                             <tbody className="divide-y divide-white/5">
                               {salaryList.length === 0 ? (
                                 <tr>
-                                  <td colSpan={10} className="p-8 text-center text-slate-500 text-sm">
+                                  <td colSpan={10} className="p-8 text-center text-slate-500 text-[11px]">
                                     No salary data available
                                   </td>
                                 </tr>
@@ -8894,30 +9630,30 @@ export default function FleetApp() {
                                 salaryList.map((item: any, idx: number) => (
                                   <React.Fragment key={idx}>
                                     <tr className="hover:bg-white/5 transition-colors">
-                                      <td className="p-3 border-r border-white/5 text-sm font-mono text-slate-400">{item.driverCode}</td>
-                                      <td className="p-3 border-r border-white/5 text-sm text-white font-medium">{item.driverName}</td>
-                                      <td className="p-3 border-r border-white/5 text-sm text-slate-300">{item.month}</td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-medium text-amber-400 text-right">
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-mono text-slate-400">{item.driverCode}</td>
+                                      <td className="p-3 border-r border-white/5 text-[11px] text-white font-medium">{item.driverName}</td>
+                                      <td className="p-3 border-r border-white/5 text-[11px] text-slate-300">{item.month}</td>
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-medium text-amber-400 text-right">
                                         {(item.salaryAdvance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-medium text-rose-400 text-right">
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-medium text-rose-400 text-right">
                                         {(item.shorts || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-medium text-teal-400 text-right">
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-medium text-teal-400 text-right">
                                         {(item.excess || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-medium text-blue-400 text-right">
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-medium text-blue-400 text-right">
                                         {(item.inclusions || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-medium text-purple-400 text-right">
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-medium text-purple-400 text-right">
                                         {(item.exclusions || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </td>
-                                      <td className="p-3 border-r border-white/5 text-sm font-bold text-emerald-400 text-right">{item.totalComm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                      <td className="p-3 border-r border-white/5 text-[11px] font-bold text-emerald-400 text-right">{item.totalComm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                                       <td className="p-3 text-center">
                                         <div className="flex items-center justify-center gap-2">
                                           <button
                                             onClick={() => handleOpenAdjustmentModal(item)}
-                                            className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-slate-950 rounded text-xs font-medium transition-colors border border-amber-500/20 flex items-center gap-1"
+                                            className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-slate-950 rounded text-[11px] font-medium transition-colors border border-amber-500/20 flex items-center gap-1"
                                             title="Edit Advance & Shorts"
                                           >
                                             <Edit className="w-3 h-3" />
@@ -8925,7 +9661,7 @@ export default function FleetApp() {
                                           </button>
                                           <button
                                             onClick={() => setExpandedSalaryGroup(expandedSalaryGroup === item.key ? null : item.key)}
-                                            className="px-3 py-1 bg-white/5 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 rounded text-xs font-medium transition-colors border border-white/10 hover:border-emerald-500/30"
+                                            className="px-3 py-1 bg-white/5 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 rounded text-[11px] font-medium transition-colors border border-white/10 hover:border-emerald-500/30"
                                           >
                                             View
                                           </button>
@@ -8965,12 +9701,12 @@ export default function FleetApp() {
                             </div>
                             <div>
                               <h3 className="text-white font-black text-xl tracking-wide flex items-center gap-3">
-                                <span className="text-emerald-400 font-mono bg-emerald-500/10 px-2 py-0.5 rounded-lg text-sm">
+                                <span className="text-emerald-400 font-mono bg-emerald-500/10 px-2 py-0.5 rounded-lg text-[11px]">
                                   {(adminData?.tables?.salaryData || []).find((i: any) => i.key === expandedSalaryGroup)?.driverCode}
                                 </span>
                                 {(adminData?.tables?.salaryData || []).find((i: any) => i.key === expandedSalaryGroup)?.driverName}
                               </h3>
-                              <p className="text-slate-400 text-sm font-medium mt-1 flex items-center gap-2">
+                              <p className="text-slate-400 text-[11px] font-medium mt-1 flex items-center gap-2">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                 Salary Month: <span className="text-white font-bold">
                                   {(adminData?.tables?.salaryData || []).find((i: any) => i.key === expandedSalaryGroup)?.month}
@@ -8984,17 +9720,17 @@ export default function FleetApp() {
                                 const currentItem = (adminData?.tables?.salaryData || []).find((i: any) => i.key === expandedSalaryGroup);
                                 if (currentItem) handleExportPaysheetPDF(currentItem);
                               }}
-                              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/20"
+                              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/20"
                               title="Download Driver Paysheet A4 PDF"
                             >
-                              <Download className="w-4 h-4" />
+                              <Download className="w-3.5 h-3.5" />
                               DOWNLOAD PDF
                             </button>
                             <button
                               onClick={() => setExpandedSalaryGroup(null)}
                               className="p-2.5 rounded-xl bg-white/5 hover:bg-rose-500/20 hover:text-rose-400 text-slate-400 transition-all border border-white/5 hover:border-rose-500/30"
                             >
-                              <X className="w-5 h-5" />
+                              <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -9008,7 +9744,7 @@ export default function FleetApp() {
                                   <th className="p-4 text-right font-black text-emerald-500">Driver Comm</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-white/5 text-sm">
+                              <tbody className="divide-y divide-white/5 text-[11px]">
                                 {(adminData?.tables?.salaryData || []).find((i: any) => i.key === expandedSalaryGroup)?.trips.map((trip: any, tIdx: number) => (
                                   <tr key={tIdx} className="hover:bg-white/5 transition-colors group">
                                     <td className="p-4 border-r border-white/5 font-mono text-emerald-400/80 group-hover:text-emerald-300 transition-colors">{trip.tripRef || '-'}</td>
@@ -9035,10 +9771,10 @@ export default function FleetApp() {
 
                             return (
                               <div className="mt-6 p-4 rounded-xl bg-slate-800/40 border border-white/10 space-y-3">
-                                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-white/5 pb-2">
+                                <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-widest border-b border-white/5 pb-2">
                                   Salary Calculation Breakdown
                                 </h4>
-                                <div className="space-y-2 text-sm font-sans">
+                                <div className="space-y-2 text-[11px] font-sans">
                                   <div className="flex justify-between items-center text-slate-300">
                                     <span>Sum of Trip Commissions</span>
                                     <span className="font-mono font-bold text-emerald-400">Rs. {baseComm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -9059,7 +9795,7 @@ export default function FleetApp() {
                                     <span className="text-slate-400 font-medium flex items-center gap-1.5">
                                       (+) Inclusions
                                       {currentItem.comment && (
-                                        <span className="text-xs text-blue-300/80 italic font-normal">({currentItem.comment})</span>
+                                        <span className="text-[11px] text-blue-300/80 italic font-normal">({currentItem.comment})</span>
                                       )}
                                     </span>
                                     <span className="font-mono font-bold text-blue-400">+ Rs. {inclusions.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -9068,7 +9804,7 @@ export default function FleetApp() {
                                     <span className="text-slate-400 font-medium flex items-center gap-1.5">
                                       (-) Exclusions
                                       {currentItem.exclusionsComment && (
-                                        <span className="text-xs text-purple-300/80 italic font-normal">({currentItem.exclusionsComment})</span>
+                                        <span className="text-[11px] text-purple-300/80 italic font-normal">({currentItem.exclusionsComment})</span>
                                       )}
                                     </span>
                                     <span className="font-mono font-bold text-purple-400">- Rs. {exclusions.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -9100,13 +9836,13 @@ export default function FleetApp() {
                         <div className="flex justify-between items-center border-b border-white/10 pb-4">
                           <div className="flex items-center gap-3">
                             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                              <Wallet className="w-5 h-5 text-amber-400" />
+                              <Wallet className="w-3.5 h-3.5 text-amber-400" />
                             </div>
                             <div>
                               <h3 className="text-base font-black text-white flex items-center gap-2">
                                 Update Salary Adjustments
                               </h3>
-                              <p className="text-xs text-slate-400 font-medium mt-0.5">
+                              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
                                 {selectedAdjustmentItem.driverName} ({selectedAdjustmentItem.driverCode}) • {selectedAdjustmentItem.month}
                               </p>
                             </div>
@@ -9115,7 +9851,7 @@ export default function FleetApp() {
                             onClick={() => setShowAdjustmentModal(false)}
                             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all border border-white/5"
                           >
-                            <X className="w-4 h-4" />
+                            <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
@@ -9128,7 +9864,7 @@ export default function FleetApp() {
                               type="number"
                               min="0"
                               step="any"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-amber-500 focus:outline-none rounded-xl font-mono"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-amber-500 focus:outline-none rounded-xl font-mono"
                               placeholder="Enter advance amount..."
                               value={adjAdvance}
                               onChange={(e) => setAdjAdvance(e.target.value)}
@@ -9143,7 +9879,7 @@ export default function FleetApp() {
                               type="number"
                               min="0"
                               step="any"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-rose-500 focus:outline-none rounded-xl font-mono"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-rose-500 focus:outline-none rounded-xl font-mono"
                               placeholder="Enter shorts amount..."
                               value={adjShorts}
                               onChange={(e) => setAdjShorts(e.target.value)}
@@ -9158,7 +9894,7 @@ export default function FleetApp() {
                               type="number"
                               min="0"
                               step="any"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-teal-500 focus:outline-none rounded-xl font-mono"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-teal-500 focus:outline-none rounded-xl font-mono"
                               placeholder="Enter excess amount..."
                               value={adjExcess}
                               onChange={(e) => setAdjExcess(e.target.value)}
@@ -9173,7 +9909,7 @@ export default function FleetApp() {
                               type="number"
                               min="0"
                               step="any"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-blue-500 focus:outline-none rounded-xl font-mono"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-blue-500 focus:outline-none rounded-xl font-mono"
                               placeholder="Enter inclusions amount..."
                               value={adjInclusions}
                               onChange={(e) => setAdjInclusions(e.target.value)}
@@ -9186,7 +9922,7 @@ export default function FleetApp() {
                             </label>
                             <input
                               type="text"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-emerald-500 focus:outline-none rounded-xl"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-emerald-500 focus:outline-none rounded-xl"
                               placeholder="e.g. Festival Bonus, Special Allowance..."
                               value={adjComment}
                               onChange={(e) => setAdjComment(e.target.value)}
@@ -9201,7 +9937,7 @@ export default function FleetApp() {
                               type="number"
                               min="0"
                               step="any"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-purple-500 focus:outline-none rounded-xl font-mono"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-purple-500 focus:outline-none rounded-xl font-mono"
                               placeholder="Enter exclusions amount..."
                               value={adjExclusions}
                               onChange={(e) => setAdjExclusions(e.target.value)}
@@ -9214,7 +9950,7 @@ export default function FleetApp() {
                             </label>
                             <input
                               type="text"
-                              className="w-full input-field py-3 px-4 text-sm text-white bg-slate-950/60 border border-white/10 focus:border-purple-500 focus:outline-none rounded-xl"
+                              className="w-full input-field py-3 px-4 text-[11px] text-white bg-slate-950/60 border border-white/10 focus:border-purple-500 focus:outline-none rounded-xl"
                               placeholder="e.g. Damage Penalty, Loan Deduction..."
                               value={adjExclusionsComment}
                               onChange={(e) => setAdjExclusionsComment(e.target.value)}
@@ -9227,7 +9963,7 @@ export default function FleetApp() {
                             type="button"
                             onClick={() => setShowAdjustmentModal(false)}
                             disabled={savingAdjustment}
-                            className="flex-1 py-3 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all font-bold text-xs uppercase tracking-wider"
+                            className="flex-1 py-3 rounded-xl border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all font-bold text-[11px] uppercase tracking-wider"
                           >
                             CANCEL
                           </button>
@@ -9235,11 +9971,11 @@ export default function FleetApp() {
                             type="button"
                             onClick={handleSaveAdjustment}
                             disabled={savingAdjustment}
-                            className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+                            className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
                           >
                             {savingAdjustment ? (
                               <>
-                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                 SAVING...
                               </>
                             ) : (
@@ -9261,8 +9997,9 @@ export default function FleetApp() {
         {/* Form Content */}
         <AnimatePresence>
           {['new', 'update', 'last-trip', 'salary'].includes(stage) && (
-            <div className="max-w-md mx-auto">
-              <div className="bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between">
+            <div className={cn("transition-all duration-200", isAdminAppView && (adminSidebarCollapsed ? "lg:pl-12" : "lg:pl-52"))}>
+            <div className={cn("mx-auto", isAdminAppView ? cn("max-w-md md:p-6", stage === 'update' && currentRef ? "md:max-w-6xl" : "md:max-w-4xl") : "max-w-md")}>
+              <div className={cn("bg-[#f4f7f9] text-slate-800 font-sans p-4 sm:p-6 rounded-[22px] pb-24 min-h-[calc(100vh-1rem)] space-y-5 flex flex-col justify-between", isAdminAppView && "md:bg-slate-900/60 md:border md:border-white/10 md:rounded-2xl md:p-5 md:min-h-0 md:pb-6")}>
                 {/* Mobile Driver Header */}
                 <DriverMobileHeader
                   title={
@@ -9278,7 +10015,7 @@ export default function FleetApp() {
                 />
 
                 {/* Desktop Header */}
-                <div className="hidden md:flex items-center justify-between pb-2 border-b border-slate-200">
+                <div className={cn("hidden items-center justify-between pb-2 border-b border-slate-200", isAdminAppView ? "md:hidden" : "md:flex")}>
                   <h2 className="text-base font-extrabold text-slate-900 uppercase">
                     {stage === 'new'
                       ? 'New Record'
@@ -9537,6 +10274,8 @@ export default function FleetApp() {
                     </div>
                   )}
 
+                  <div className={cn("space-y-6", isAdminAppView && stage === 'update' && currentRef && "md:grid md:grid-cols-2 md:gap-6 md:space-y-0 md:items-start")}>
+                  <div className="space-y-6">
                   {/* Core Details Card */}
                   {(currentRef || stage === 'new') && stage !== 'last-trip' && stage !== 'salary' && stage !== 'contact-office' && (
                     <div className="bg-white rounded-3xl shadow-sm border border-slate-200/80 p-6 space-y-6">
@@ -10025,10 +10764,12 @@ export default function FleetApp() {
                     </div>
                   )}
 
+                  </div>
+                  <div className="space-y-6">
                   {!showRepairDetails && stage === 'update' && currentRef && (
                     <button
                       onClick={() => setShowRepairDetails(true)}
-                      className="w-full py-3 mt-4 font-black rounded-xl border border-rose-500/50 text-rose-400 hover:bg-rose-500 hover:text-black transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-2"
+                      className="w-full py-3 font-black rounded-xl border border-rose-500/50 text-rose-400 hover:bg-rose-500 hover:text-black transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-2"
                     >
                       <Wrench className="w-4 h-4" />
                       Add Repair Details
@@ -10293,11 +11034,14 @@ export default function FleetApp() {
                       </div>
                     </div>
                   )}
+                  </div>
+                  </div>
                 </motion.div>
 
                 {/* Mobile Driver Footer */}
                 <DriverMobileFooter />
               </div>
+            </div>
             </div>
           )}
         </AnimatePresence>

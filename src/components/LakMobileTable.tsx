@@ -491,7 +491,7 @@ export default function LakMobileTable() {
             <p className="text-xl font-black text-white mt-1">{metrics.total.toLocaleString()}</p>
           </div>
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
-            <Car className="w-5 h-5" />
+            <Car className="w-3.5 h-3.5" />
           </div>
         </div>
 
@@ -501,7 +501,7 @@ export default function LakMobileTable() {
             <p className="text-xl font-black text-emerald-400 mt-1">{metrics.completed.toLocaleString()}</p>
           </div>
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
-            <CheckCircle2 className="w-5 h-5" />
+            <CheckCircle2 className="w-3.5 h-3.5" />
           </div>
         </div>
 
@@ -511,7 +511,7 @@ export default function LakMobileTable() {
             <p className="text-xl font-black text-blue-400 mt-1">{metrics.inProgress.toLocaleString()}</p>
           </div>
           <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400">
-            <Clock className="w-5 h-5" />
+            <Clock className="w-3.5 h-3.5" />
           </div>
         </div>
 
@@ -521,7 +521,7 @@ export default function LakMobileTable() {
             <p className="text-xl font-black text-rose-400 mt-1">{metrics.cancelled.toLocaleString()}</p>
           </div>
           <div className="p-3 rounded-xl bg-rose-500/10 text-rose-400">
-            <AlertCircle className="w-5 h-5" />
+            <AlertCircle className="w-3.5 h-3.5" />
           </div>
         </div>
 
@@ -531,7 +531,7 @@ export default function LakMobileTable() {
             <p className="text-lg font-black text-emerald-400 mt-1">{formatCurrency(metrics.totalRevenue)}</p>
           </div>
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
-            <DollarSign className="w-5 h-5" />
+            <DollarSign className="w-3.5 h-3.5" />
           </div>
         </div>
       </div>
@@ -542,11 +542,11 @@ export default function LakMobileTable() {
         <div className="p-4 border-b border-white/5 bg-white/[0.02] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <Car className="w-5 h-5" />
+              <Car className="w-3.5 h-3.5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-white uppercase tracking-wider">LAK MOBILE</h3>
+                <h3 className="text-[11px] font-black text-white uppercase tracking-wider">LAK MOBILE</h3>
                 <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   External Partner API
                 </span>
@@ -567,7 +567,7 @@ export default function LakMobileTable() {
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none cursor-pointer"
+                className="bg-transparent text-[11px] text-white outline-none cursor-pointer"
               />
             </div>
 
@@ -579,7 +579,7 @@ export default function LakMobileTable() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none cursor-pointer"
+                className="bg-transparent text-[11px] text-white outline-none cursor-pointer"
               />
             </div>
 
@@ -589,7 +589,7 @@ export default function LakMobileTable() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none cursor-pointer uppercase font-bold"
+                className="bg-transparent text-[11px] text-white outline-none cursor-pointer uppercase font-bold"
               >
                 <option value="ALL" className="bg-slate-900 text-white">All Statuses</option>
                 <option value="PAYMENT_COMPLETE" className="bg-slate-900 text-white">Payment Complete</option>
@@ -607,7 +607,7 @@ export default function LakMobileTable() {
               <select
                 value={hireTypeFilter}
                 onChange={(e) => setHireTypeFilter(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none cursor-pointer uppercase font-bold"
+                className="bg-transparent text-[11px] text-white outline-none cursor-pointer uppercase font-bold"
               >
                 <option value="ALL" className="bg-slate-900 text-white">All Hires</option>
                 <option value="0" className="bg-slate-900 text-white">Short Hire</option>
@@ -623,7 +623,7 @@ export default function LakMobileTable() {
                 placeholder="Search ID, customer, driver..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-1.5 pl-9 pr-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-1.5 pl-9 pr-3 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
               />
               {searchQuery && (
                 <button
@@ -652,7 +652,7 @@ export default function LakMobileTable() {
                 type="button"
                 onClick={exportToCSV}
                 disabled={!filteredBookings.length}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
                 title="Export filtered records to CSV"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -664,9 +664,9 @@ export default function LakMobileTable() {
 
         {/* Error Alert */}
         {error && (
-          <div className="m-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center justify-between">
+          <div className="m-4 p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[11px] flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
               <span>{error}</span>
             </div>
             <button
@@ -682,15 +682,15 @@ export default function LakMobileTable() {
         {loading ? (
           <div className="p-24 flex flex-col items-center justify-center space-y-4">
             <Loader2 className="w-10 h-10 text-emerald-500 animate-spin" />
-            <p className="text-slate-400 font-black tracking-widest text-xs uppercase">
+            <p className="text-slate-400 font-black tracking-widest text-[11px] uppercase">
               Fetching live Lak Mobile bookings...
             </p>
           </div>
         ) : filteredBookings.length === 0 ? (
           <div className="p-20 text-center space-y-3">
             <Car className="w-10 h-10 text-slate-600 mx-auto" />
-            <p className="text-slate-300 font-bold text-sm">No bookings found for the selected criteria</p>
-            <p className="text-slate-500 text-xs">
+            <p className="text-slate-300 font-bold text-[11px]">No bookings found for the selected criteria</p>
+            <p className="text-slate-500 text-[11px]">
               Try adjusting the date range or search query, or hit refresh to pull latest bookings.
             </p>
           </div>
@@ -700,7 +700,7 @@ export default function LakMobileTable() {
               className="overflow-x-auto overflow-y-auto custom-scrollbar"
               style={{ maxHeight: 'calc(100vh - 280px)' }}
             >
-              <table className="w-full text-left relative text-xs">
+              <table className="w-full text-left relative text-[11px]">
                 <thead className="sticky top-0 z-20 bg-slate-950 border-b border-white/10 shadow-md">
                   <tr className="bg-white/[0.02]">
                     <th className="px-4 py-3.5 text-[9px] font-black text-slate-400 uppercase tracking-widest whitespace-nowrap">ID</th>
@@ -862,7 +862,7 @@ export default function LakMobileTable() {
             </div>
 
             {/* Pagination Footer */}
-            <div className="p-4 border-t border-white/5 bg-white/[0.01] flex items-center justify-between flex-wrap gap-4 text-xs">
+            <div className="p-4 border-t border-white/5 bg-white/[0.01] flex items-center justify-between flex-wrap gap-4 text-[11px]">
               <div className="text-slate-400">
                 Showing{' '}
                 <span className="font-bold text-white">
@@ -883,7 +883,7 @@ export default function LakMobileTable() {
                   className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                   title="Previous Page"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
 
                 <div className="px-3 py-1 rounded-xl bg-slate-950 border border-white/10 text-white font-bold">
@@ -897,7 +897,7 @@ export default function LakMobileTable() {
                   className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                   title="Next Page"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -919,7 +919,7 @@ export default function LakMobileTable() {
               <div className="p-4 sm:p-5 border-b border-white/10 bg-white/[0.02] flex items-center justify-between flex-wrap gap-3">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                    <Car className="w-5 h-5" />
+                    <Car className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -965,14 +965,14 @@ export default function LakMobileTable() {
                     className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all border border-white/5"
                     title="Refresh Detail"
                   >
-                    <RefreshCw className={`w-4 h-4 ${loadingDetail ? 'animate-spin text-emerald-400' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingDetail ? 'animate-spin text-emerald-400' : ''}`} />
                   </button>
                   <button
                     type="button"
                     onClick={handleCloseDetail}
                     className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all border border-white/5"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -992,7 +992,7 @@ export default function LakMobileTable() {
                       key={tab.id}
                       type="button"
                       onClick={() => setModalActiveTab(tab.id as any)}
-                      className={`flex items-center gap-2 px-3.5 py-2.5 rounded-t-xl text-xs font-black uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
+                      className={`flex items-center gap-2 px-3.5 py-2.5 rounded-t-xl text-[11px] font-black uppercase tracking-wider transition-all border-b-2 whitespace-nowrap ${
                         isActive
                           ? 'border-emerald-400 text-emerald-400 bg-emerald-500/10'
                           : 'border-transparent text-slate-400 hover:text-white hover:bg-white/5'
@@ -1009,22 +1009,22 @@ export default function LakMobileTable() {
               </div>
 
               {/* Modal Body */}
-              <div className="p-5 sm:p-6 overflow-y-auto space-y-6 custom-scrollbar text-xs flex-1">
+              <div className="p-5 sm:p-6 overflow-y-auto space-y-6 custom-scrollbar text-[11px] flex-1">
                 {loadingDetail ? (
                   <div className="p-20 flex flex-col items-center justify-center space-y-3">
                     <Loader2 className="w-10 h-10 text-emerald-500 animate-spin" />
-                    <p className="text-slate-400 font-black tracking-widest text-xs uppercase">
+                    <p className="text-slate-400 font-black tracking-widest text-[11px] uppercase">
                       Loading full booking detail from Lak Mobile API...
                     </p>
                   </div>
                 ) : detailError ? (
                   <div className="p-8 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-center space-y-3">
                     <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
-                    <p className="font-bold text-sm">{detailError}</p>
+                    <p className="font-bold text-[11px]">{detailError}</p>
                     <button
                       type="button"
                       onClick={() => handleOpenDetail(selectedBookingId)}
-                      className="px-4 py-2 bg-rose-500/20 hover:bg-rose-500/30 rounded-xl text-rose-200 font-bold uppercase tracking-wider text-xs"
+                      className="px-4 py-2 bg-rose-500/20 hover:bg-rose-500/30 rounded-xl text-rose-200 font-bold uppercase tracking-wider text-[11px]"
                     >
                       Try Again
                     </button>
@@ -1042,13 +1042,13 @@ export default function LakMobileTable() {
                               <User className="w-3.5 h-3.5 text-emerald-400" /> Customer Information
                             </span>
                             <div>
-                              <p className="text-sm font-black text-white">
+                              <p className="text-[11px] font-black text-white">
                                 {bookingDetail.customerName || 'N/A'}
                               </p>
                               {bookingDetail.mobile && (
                                 <a
                                   href={`tel:${bookingDetail.mobile}`}
-                                  className="text-slate-300 hover:text-emerald-400 flex items-center gap-1 font-mono text-xs mt-1 transition-colors"
+                                  className="text-slate-300 hover:text-emerald-400 flex items-center gap-1 font-mono text-[11px] mt-1 transition-colors"
                                 >
                                   <Phone className="w-3 h-3 text-slate-500" /> {bookingDetail.mobile}
                                 </a>
@@ -1074,7 +1074,7 @@ export default function LakMobileTable() {
                             </span>
                             {bookingDetail.driver || bookingDetail.driverId ? (
                               <div>
-                                <p className="text-sm font-black text-white">
+                                <p className="text-[11px] font-black text-white">
                                   {bookingDetail.driver?.name || 'Driver Name N/A'}
                                 </p>
                                 <p className="text-[11px] font-mono font-bold text-emerald-400 mt-0.5">
@@ -1114,7 +1114,7 @@ export default function LakMobileTable() {
                             </span>
                             {bookingDetail.vehicle || bookingDetail.vehiclePlate ? (
                               <div>
-                                <p className="text-sm font-black text-white font-mono">
+                                <p className="text-[11px] font-black text-white font-mono">
                                   {bookingDetail.vehicle?.plateNo || bookingDetail.vehiclePlate}
                                 </p>
                                 <p className="text-slate-300 mt-1">
@@ -1210,7 +1210,7 @@ export default function LakMobileTable() {
                               <MapPin className="w-3.5 h-3.5 text-emerald-400" />
                               Route Stops ({bookingDetail.tripStops?.length || 0} stops recorded)
                             </span>
-                            <span className="text-xs font-bold text-emerald-400">
+                            <span className="text-[11px] font-bold text-emerald-400">
                               {bookingDetail.pickDropBrief || ''}
                             </span>
                           </div>
@@ -1235,7 +1235,7 @@ export default function LakMobileTable() {
                                     </div>
 
                                     <div className="flex-1 min-w-0">
-                                      <p className="text-slate-200 font-bold text-xs">{stop.address || 'Address not recorded'}</p>
+                                      <p className="text-slate-200 font-bold text-[11px]">{stop.address || 'Address not recorded'}</p>
                                       
                                       <div className="flex items-center gap-4 mt-1.5 text-[10px] text-slate-400 flex-wrap">
                                         {stop.reachedAt && (
@@ -1327,10 +1327,10 @@ export default function LakMobileTable() {
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
+                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-[11px]">
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Run Distance</span>
-                                <p className="text-slate-200 font-bold mt-1 text-sm">
+                                <p className="text-slate-200 font-bold mt-1 text-[11px]">
                                   {bookingDetail.payment.fareBreakdown.actualKm ?? bookingDetail.payment.distanceKm ?? 0} km
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -1340,7 +1340,7 @@ export default function LakMobileTable() {
 
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Run Duration</span>
-                                <p className="text-slate-200 font-bold mt-1 text-sm">
+                                <p className="text-slate-200 font-bold mt-1 text-[11px]">
                                   {bookingDetail.payment.durationMinutes ?? bookingDetail.payment.fareBreakdown.actualMinutes ?? 0} mins
                                   {bookingDetail.payment.durationHours ? ` (${bookingDetail.payment.durationHours} hrs)` : ''}
                                 </p>
@@ -1351,7 +1351,7 @@ export default function LakMobileTable() {
 
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Extra Km Rate / Charge</span>
-                                <p className="text-slate-200 font-bold mt-1 text-sm">
+                                <p className="text-slate-200 font-bold mt-1 text-[11px]">
                                   {formatCurrency(bookingDetail.payment.fareBreakdown.extraKmCharge || 0)}
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -1361,7 +1361,7 @@ export default function LakMobileTable() {
 
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Extra Time Rate / Charge</span>
-                                <p className="text-slate-200 font-bold mt-1 text-sm">
+                                <p className="text-slate-200 font-bold mt-1 text-[11px]">
                                   {formatCurrency(bookingDetail.payment.fareBreakdown.extraTimeCharge || 0)}
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -1371,7 +1371,7 @@ export default function LakMobileTable() {
 
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Misc Expenses</span>
-                                <p className="text-slate-200 font-bold mt-1 text-sm">
+                                <p className="text-slate-200 font-bold mt-1 text-[11px]">
                                   {formatCurrency((bookingDetail.payment.driverMiscTotal || 0) + (bookingDetail.payment.callCenterMiscAmount || 0))}
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -1381,7 +1381,7 @@ export default function LakMobileTable() {
 
                               <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
                                 <span className="text-slate-500 text-[10px] uppercase font-bold block">Driver Commission</span>
-                                <p className="text-emerald-400 font-bold mt-1 text-sm">
+                                <p className="text-emerald-400 font-bold mt-1 text-[11px]">
                                   {formatCurrency(bookingDetail.driverCommission)}
                                 </p>
                                 <p className="text-[10px] text-slate-500 mt-0.5">
@@ -1486,14 +1486,14 @@ export default function LakMobileTable() {
                                       className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                                       loading="lazy"
                                     />
-                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                                      <Maximize2 className="w-4 h-4" /> Click to expand
+                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-bold gap-1.5">
+                                      <Maximize2 className="w-3.5 h-3.5" /> Click to expand
                                     </div>
                                   </div>
                                 ) : (
                                   <div className="aspect-video rounded-xl border border-dashed border-white/10 flex flex-col items-center justify-center text-slate-500 space-y-2">
                                     <ImageIcon className="w-8 h-8 opacity-40" />
-                                    <p className="text-xs">No start meter photo captured</p>
+                                    <p className="text-[11px]">No start meter photo captured</p>
                                   </div>
                                 )}
                               </div>
@@ -1526,14 +1526,14 @@ export default function LakMobileTable() {
                                       className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
                                       loading="lazy"
                                     />
-                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                                      <Maximize2 className="w-4 h-4" /> Click to expand
+                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-bold gap-1.5">
+                                      <Maximize2 className="w-3.5 h-3.5" /> Click to expand
                                     </div>
                                   </div>
                                 ) : (
                                   <div className="aspect-video rounded-xl border border-dashed border-white/10 flex flex-col items-center justify-center text-slate-500 space-y-2">
                                     <ImageIcon className="w-8 h-8 opacity-40" />
-                                    <p className="text-xs">No end meter photo captured</p>
+                                    <p className="text-[11px]">No end meter photo captured</p>
                                   </div>
                                 )}
                               </div>
@@ -1542,8 +1542,8 @@ export default function LakMobileTable() {
                         ) : (
                           <div className="p-16 rounded-2xl border border-dashed border-white/10 text-center space-y-2">
                             <Gauge className="w-10 h-10 text-slate-600 mx-auto" />
-                            <p className="text-slate-300 font-bold text-sm">No Meter Reading Recorded</p>
-                            <p className="text-slate-500 text-xs max-w-sm mx-auto">
+                            <p className="text-slate-300 font-bold text-[11px]">No Meter Reading Recorded</p>
+                            <p className="text-slate-500 text-[11px] max-w-sm mx-auto">
                               Meter readings and odometer photos are only required for Long Hire / Return trips or when submitted by the driver.
                             </p>
                           </div>
@@ -1558,19 +1558,19 @@ export default function LakMobileTable() {
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-white/5">
                             <span className="text-[10px] font-bold text-slate-500 uppercase block">Passengers</span>
-                            <p className="text-sm font-bold text-white mt-1">{bookingDetail.passengerCount ?? 'Not specified'}</p>
+                            <p className="text-[11px] font-bold text-white mt-1">{bookingDetail.passengerCount ?? 'Not specified'}</p>
                           </div>
                           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-white/5">
                             <span className="text-[10px] font-bold text-slate-500 uppercase block">Luggage Pieces</span>
-                            <p className="text-sm font-bold text-white mt-1">{bookingDetail.luggage ?? '0'}</p>
+                            <p className="text-[11px] font-bold text-white mt-1">{bookingDetail.luggage ?? '0'}</p>
                           </div>
                           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-white/5">
                             <span className="text-[10px] font-bold text-slate-500 uppercase block">Weight Allowance</span>
-                            <p className="text-sm font-bold text-white mt-1">{bookingDetail.weight ? `${bookingDetail.weight} kg` : 'Standard'}</p>
+                            <p className="text-[11px] font-bold text-white mt-1">{bookingDetail.weight ? `${bookingDetail.weight} kg` : 'Standard'}</p>
                           </div>
                           <div className="p-3.5 rounded-xl bg-slate-950/60 border border-white/5">
                             <span className="text-[10px] font-bold text-slate-500 uppercase block">Promo / Medium</span>
-                            <p className="text-sm font-bold text-emerald-400 mt-1">
+                            <p className="text-[11px] font-bold text-emerald-400 mt-1">
                               {bookingDetail.promocode || bookingDetail.medium || 'None'}
                             </p>
                           </div>
@@ -1583,7 +1583,7 @@ export default function LakMobileTable() {
                               <span className="text-[10px] font-black uppercase tracking-wider block text-rose-400 flex items-center gap-1">
                                 <AlertCircle className="w-3.5 h-3.5" /> Cancellation Reason
                               </span>
-                              <p className="font-semibold text-xs leading-relaxed">{bookingDetail.cancellationReason}</p>
+                              <p className="font-semibold text-[11px] leading-relaxed">{bookingDetail.cancellationReason}</p>
                               {bookingDetail.cancelledAt && (
                                 <p className="text-[10px] text-rose-400/80">At {formatDateTime(bookingDetail.cancelledAt)}</p>
                               )}
@@ -1595,7 +1595,7 @@ export default function LakMobileTable() {
                               <span className="text-[10px] font-black uppercase tracking-wider block text-slate-400 flex items-center gap-1">
                                 <MessageSquare className="w-3.5 h-3.5 text-blue-400" /> Staff Comments
                               </span>
-                              <p className="text-slate-200 text-xs leading-relaxed whitespace-pre-wrap">{bookingDetail.staffComments}</p>
+                              <p className="text-slate-200 text-[11px] leading-relaxed whitespace-pre-wrap">{bookingDetail.staffComments}</p>
                             </div>
                           )}
 
@@ -1604,7 +1604,7 @@ export default function LakMobileTable() {
                               <span className="text-[10px] font-black uppercase tracking-wider block text-slate-400 flex items-center gap-1">
                                 <MessageSquare className="w-3.5 h-3.5 text-amber-400" /> Driver Comment
                               </span>
-                              <p className="text-slate-200 text-xs leading-relaxed whitespace-pre-wrap">{bookingDetail.driverComment}</p>
+                              <p className="text-slate-200 text-[11px] leading-relaxed whitespace-pre-wrap">{bookingDetail.driverComment}</p>
                             </div>
                           )}
 
@@ -1613,7 +1613,7 @@ export default function LakMobileTable() {
                               <span className="text-[10px] font-black uppercase tracking-wider block text-slate-400 flex items-center gap-1">
                                 <Info className="w-3.5 h-3.5 text-emerald-400" /> Remarks
                               </span>
-                              <p className="text-slate-200 text-xs leading-relaxed whitespace-pre-wrap">{bookingDetail.remark}</p>
+                              <p className="text-slate-200 text-[11px] leading-relaxed whitespace-pre-wrap">{bookingDetail.remark}</p>
                             </div>
                           )}
                         </div>
@@ -1622,7 +1622,7 @@ export default function LakMobileTable() {
                         <div className="p-4 rounded-2xl bg-slate-950/60 border border-white/5 flex items-center justify-between flex-wrap gap-3">
                           <div className="space-y-0.5">
                             <span className="text-[10px] font-bold text-slate-400 uppercase block">GPS Diagnostic & Map</span>
-                            <p className="text-xs text-slate-300">
+                            <p className="text-[11px] text-slate-300">
                               {bookingDetail.gpsPoints?.length ? `${bookingDetail.gpsPoints.length} GPS trace points recorded` : 'No live GPS tracking trace'}
                             </p>
                           </div>
@@ -1633,7 +1633,7 @@ export default function LakMobileTable() {
                                 href={bookingDetail.mapRouteLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white font-bold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors border border-white/10"
+                                className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white font-bold text-[11px] uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors border border-white/10"
                               >
                                 <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
                                 Route Map
@@ -1644,7 +1644,7 @@ export default function LakMobileTable() {
                                 href={bookingDetail.gpsDiagDownloadUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-bold text-xs uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors border border-emerald-500/30"
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-bold text-[11px] uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors border border-emerald-500/30"
                               >
                                 <Download className="w-3.5 h-3.5" />
                                 Download GPS Diag
@@ -1666,7 +1666,7 @@ export default function LakMobileTable() {
                 <button
                   type="button"
                   onClick={handleCloseDetail}
-                  className="px-6 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider transition-all ml-auto"
+                  className="px-6 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] uppercase tracking-wider transition-all ml-auto"
                 >
                   Close
                 </button>
@@ -1691,13 +1691,13 @@ export default function LakMobileTable() {
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-full flex items-center justify-between text-white pb-3">
-                <span className="text-xs font-bold tracking-wider uppercase text-slate-300">{fullscreenImage.title}</span>
+                <span className="text-[11px] font-bold tracking-wider uppercase text-slate-300">{fullscreenImage.title}</span>
                 <button
                   type="button"
                   onClick={() => setFullscreenImage(null)}
                   className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
               <img
