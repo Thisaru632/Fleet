@@ -1,35 +1,24 @@
 import mongoose from "mongoose";
 
-const MONGODB_URI = process.env.MONGODB_URI || "";
-
-if (!MONGODB_URI) {
-  throw new Error("Please define the MONGODB_URI environment variable inside .env.local");
-}
-
-/**
- * Global is used here to maintain a cached connection across hot reloads
- * in development. This prevents connections from growing exponentially
- * during API Route usage.
- */
 let cached = (global as any).mongoose;
 
 if (!cached) {
   cached = (global as any).mongoose = { conn: null, promise: null };
 }
 
-// Background Google Sheet sync disabled per user request
-async function startBackgroundSync() {
-  // Sync stopped
-}
-
 async function dbConnect() {
-  // If we have a cached connection, check if it's actually connected
+  const MONGODB_URI = process.env.MONGODB_URI || "";
+
+  if (!MONGODB_URI) {
+    throw new Error("Please define the MONGODB_URI environment variable inside .env.local");
+  }
+
+  // Reuse an active connection, or wait for an in-flight connection attempt
   if (cached.conn) {
     const readyState = cached.conn.connection.readyState;
     if (readyState === 1) {
-      startBackgroundSync();
       return cached.conn;
-    } else {
+    } else if (readyState !== 2) {
       console.log(`[MongoDB] Connection state is ${readyState}. Forcing reconnect...`);
       cached.conn = null;
       cached.promise = null;
@@ -58,7 +47,6 @@ async function dbConnect() {
   
   try {
     cached.conn = await cached.promise;
-    startBackgroundSync();
   } catch (e) {
     cached.promise = null;
     throw e;

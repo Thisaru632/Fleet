@@ -6,19 +6,10 @@ import SheetMetadata from "@/models/SheetMetadata";
 import DriverAdjustment from "@/models/DriverAdjustment";
 import AccountSheet from "@/models/AccountSheet";
 import BankReceipt from "@/models/BankReceipt";
+import { LAKMOBILE_BASE_URL as LAK_BASE_URL, LAKMOBILE_TENANT as LAK_TENANT, getLakAuthHeader } from "@/lib/lakmobile";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const LAK_BASE_URL = process.env.LAKMOBILE_API_BASE_URL || process.env.BOOKING_API_BASE_URL || "https://senuportal.lakmobile.com";
-const LAK_USERNAME = process.env.LAKMOBILE_API_USER || process.env.BOOKING_API_USER || "vconnect-senu-ext-prod";
-const LAK_PASSWORD = process.env.LAKMOBILE_API_PASS || process.env.BOOKING_API_PASS || "YKExtprodKH8988!202897SAM";
-const LAK_TENANT = process.env.LAKMOBILE_API_TENANT || process.env.BOOKING_API_TENANT || "vconnect";
-
-function getLakAuthHeader(): string {
-  const credentials = `${LAK_USERNAME}:${LAK_PASSWORD}`;
-  return `Basic ${Buffer.from(credentials).toString("base64")}`;
-}
 
 function isLakBookingCredit(b: any): boolean {
   if (!b) return false;
@@ -420,16 +411,20 @@ export async function GET(request: Request) {
           { bookingRef: 1, rawValues: 1 }
         ).lean()
       : [];
+    const tripRefSet = new Set(tripRefs);
     const accountTypeMap = new Map();
     accountData.forEach((acc: any) => {
         const hireType = String(acc.rawValues?.[31] || '').trim().toLowerCase();
         const bRef = String(acc.bookingRef || '').trim();
-        if (bRef && tripRefs.includes(bRef)) {
+        if (bRef && tripRefSet.has(bRef)) {
             accountTypeMap.set(bRef, hireType);
         } else if (acc.rawValues && Array.isArray(acc.rawValues)) {
-            const matchedRef = tripRefs.find(r => acc.rawValues.some((v: any) => String(v || '').trim() === r));
-            if (matchedRef) {
-                accountTypeMap.set(matchedRef, hireType);
+            for (const v of acc.rawValues) {
+                const s = String(v || '').trim();
+                if (s && tripRefSet.has(s)) {
+                    accountTypeMap.set(s, hireType);
+                    break;
+                }
             }
         }
     });
@@ -587,7 +582,8 @@ export async function GET(request: Request) {
       const tripRefUpper = String(trip.rawValues?.[12] || '').trim().toUpperCase();
       const isHire = String(trip.purpose || trip.rawValues?.[5] || '').trim() === 'Hire';
       const lakMeta = isHire && tripRefUpper ? lakMetaMap.get(tripRefUpper) : undefined;
-      const isCreditHire = Boolean(lakMeta?.isCredit);
+      const isForcedCashHire = tripRefUpper === '1002052';
+      const isCreditHire = isForcedCashHire ? false : Boolean(lakMeta?.isCredit);
       return {
       rf: trip.reference,
       date: trip.rawValues?.[7] || trip.timestamp,
@@ -595,7 +591,7 @@ export async function GET(request: Request) {
       vehicle: trip.vehicle,
       purpose: trip.purpose,
       status: trip.status,
-      paymentType: isCreditHire ? 'credit' : (accountTypeMap.get(String(trip.rawValues?.[12] || '').trim()) || 'cash'),
+      paymentType: isCreditHire ? 'credit' : (isForcedCashHire ? 'cash' : (accountTypeMap.get(String(trip.rawValues?.[12] || '').trim()) || 'cash')),
       isCreditHire,
       lakEndTime: lakMeta?.endTime || '',
       repairMeter: trip.repairMeter || trip.rawValues?.[35] || '',
@@ -676,8 +672,9 @@ export async function GET(request: Request) {
         if (!lakMeta || !lakMeta.endTime) return acc;
 
         const isCredit =
-          Boolean(lakMeta.isCredit) ||
-          String(accountTypeMap.get(tripRefRaw) || "").trim().toLowerCase() === "credit";
+          tripRefUpper !== "1002052" &&
+          (Boolean(lakMeta.isCredit) ||
+            String(accountTypeMap.get(tripRefRaw) || "").trim().toLowerCase() === "credit");
         if (isCredit) return acc;
 
         const endTimeNormalized = lakMeta.endTime.trim().slice(0, 16);
@@ -751,7 +748,10 @@ export async function GET(request: Request) {
       salaryMap.get(key).trips.push({ tripRef, tripEndDate: tripEndDateStr, comm: rawCommStr || '0' });
     });
     
-    const adjustments = await DriverAdjustment.find({});
+    const adjustments = await DriverAdjustment.find(
+      {},
+      { driverCode: 1, month: 1, salaryAdvance: 1, shorts: 1, excess: 1, inclusions: 1, exclusions: 1, comment: 1, exclusionsComment: 1 }
+    ).lean();
     const adjMap = new Map();
     adjustments.forEach((adj: any) => {
       adjMap.set(`${adj.driverCode}_${adj.month}`, adj);

@@ -14,12 +14,14 @@ export async function GET(request: Request) {
 
     await dbConnect();
 
-    const messages = await Message.find({})
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    const total = await Message.countDocuments({});
+    const [messages, total] = await Promise.all([
+      Message.find({})
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Message.countDocuments({}),
+    ]);
 
     return NextResponse.json({
       success: true,

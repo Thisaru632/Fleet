@@ -2,18 +2,9 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Trip from '@/models/Trip';
+import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader as getAuthHeader } from '@/lib/lakmobile';
 
 export const dynamic = 'force-dynamic';
-
-const BASE_URL = process.env.LAKMOBILE_API_BASE_URL || process.env.BOOKING_API_BASE_URL || 'https://senuportal.lakmobile.com';
-const USERNAME = process.env.LAKMOBILE_API_USER || process.env.BOOKING_API_USER || 'vconnect-senu-ext-prod';
-const PASSWORD = process.env.LAKMOBILE_API_PASS || process.env.BOOKING_API_PASS || 'YKExtprodKH8988!202897SAM';
-const TENANT = process.env.LAKMOBILE_API_TENANT || process.env.BOOKING_API_TENANT || 'vconnect';
-
-function getAuthHeader(): string {
-  const credentials = `${USERNAME}:${PASSWORD}`;
-  return `Basic ${Buffer.from(credentials).toString('base64')}`;
-}
 
 export async function GET(request: Request) {
   try {

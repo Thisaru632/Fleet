@@ -117,6 +117,7 @@ export default function FleetApp() {
   const isAdminAppView = isAdminSession && stage !== 'admin';
   const [loading, setLoading] = useState(false);
   const isSubmittingRef = useRef(false);
+  const priorMonthSalaryCacheRef = useRef<Record<string, number>>({});
   const [fetchingDetails, setFetchingDetails] = useState(false);
   const [options, setOptions] = useState<{ vehicles: string[], purposes: string[] }>({
     vehicles: ['PK-3991'],
@@ -1615,15 +1616,26 @@ export default function FleetApp() {
   };
 
   useEffect(() => {
+    const normalizeUserCode = (u: any, storageKey: string) => {
+      if (Array.isArray(u) && String(u[0] || '').trim().toUpperCase() === 'SCD001') {
+        const normalized = ['VD0001', ...u.slice(1)];
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(normalized));
+        } catch {}
+        return normalized;
+      }
+      return u;
+    };
+
     const savedOriginAdmin = localStorage.getItem('fleetAdminOriginUser');
     if (savedOriginAdmin) {
       try {
-        setAdminOriginUser(JSON.parse(savedOriginAdmin));
+        setAdminOriginUser(normalizeUserCode(JSON.parse(savedOriginAdmin), 'fleetAdminOriginUser'));
       } catch {}
     }
     const savedUser = localStorage.getItem('fleetUser');
     if (savedUser) {
-      const parsedUser = JSON.parse(savedUser);
+      const parsedUser = normalizeUserCode(JSON.parse(savedUser), 'fleetUser');
       setUser(parsedUser);
       fetchInitialData(parsedUser[0]);
       if (typeof window !== 'undefined' && String(parsedUser?.[2] || '').toLowerCase() === 'admin') {
@@ -1856,22 +1868,35 @@ export default function FleetApp() {
       const currentSalary = currData && !currData.error ? (currData.totalSalary || 0) : 0;
       const hires = currData && !currData.error && currData.salaryDetails ? currData.salaryDetails.length : 0;
 
-      // Fetch prior months starting from July (month 7) up to currentMonth - 1
+      // Fetch prior closed months starting from July (month 7) up to currentMonth - 1 (cached per driver/year/month)
       let sumSinceJuly = currentSalary;
-      const monthPromises = [];
+      const monthPromises: Promise<{ key: string; val: number } | null>[] = [];
       for (let m = 7; m < currentMonth; m++) {
-        monthPromises.push(
-          fetch(`/api/fleet/salary?drvId=${user[0]}&year=${currentYear}&month=${m}`)
-            .then(safeJson)
-            .catch(() => null)
-        );
+        const cacheKey = `${user[0]}_${currentYear}_${m}`;
+        const cachedVal = priorMonthSalaryCacheRef.current[cacheKey];
+        if (typeof cachedVal === 'number') {
+          sumSinceJuly += cachedVal;
+        } else {
+          monthPromises.push(
+            fetch(`/api/fleet/salary?drvId=${user[0]}&year=${currentYear}&month=${m}`)
+              .then(safeJson)
+              .then((res) => {
+                if (res && !res.error && typeof res.totalSalary === 'number') {
+                  return { key: cacheKey, val: res.totalSalary };
+                }
+                return null;
+              })
+              .catch(() => null)
+          );
+        }
       }
 
       if (monthPromises.length > 0) {
         const results = await Promise.all(monthPromises);
-        results.forEach(res => {
-          if (res && !res.error && typeof res.totalSalary === 'number') {
-            sumSinceJuly += res.totalSalary;
+        results.forEach(item => {
+          if (item) {
+            priorMonthSalaryCacheRef.current[item.key] = item.val;
+            sumSinceJuly += item.val;
           }
         });
       }
@@ -1986,15 +2011,19 @@ export default function FleetApp() {
 
       if (adminTab === 'messages') {
         fetchAdminMessages();
-      } else if (adminTab === 'accounts') {
-        fetchAccountSheetData();
-      } else if (adminTab === 'lak-mobile') {
-        // Handled internally in LakMobileTable
+      } else if (adminTab === 'accounts' || adminTab === 'lak-mobile') {
+        // accounts handled below; lak-mobile handled internally in LakMobileTable
       } else {
         fetchAdminSales();
       }
     }
-  }, [stage, adminFilters, adminPage, user, adminTab, debouncedSearch, appliedFleetSearch, notEnteredGarageEndOnly]);
+  }, [stage, adminFilters, adminPage, user, adminTab, appliedFleetSearch, notEnteredGarageEndOnly]);
+
+  useEffect(() => {
+    if (stage === 'admin' && user[2]?.toLowerCase() === 'admin' && adminTab === 'accounts') {
+      fetchAccountSheetData();
+    }
+  }, [stage, adminTab, adminPage, user, debouncedSearch]);
 
   // Periodic polling to auto-update tables and views without manual refresh
   useEffect(() => {
@@ -2004,6 +2033,7 @@ export default function FleetApp() {
     const intervalTime = 30 * 1000; // 30 seconds
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (role === 'admin' && stage === 'admin') {
         if (adminTab === 'messages') {
           fetchAdminMessages(true);
@@ -4843,9 +4873,6 @@ export default function FleetApp() {
                           window.history.pushState({ stage: 'driver-payment-list' }, '');
                           setStage('driver-payment-list');
                           setDriverPaymentPage(1);
-                          if (user && user[0]) {
-                            fetchDriverPaymentList(user[0]);
-                          }
                         }}
                         disabled={loading}
                         className="flex flex-col items-center justify-center p-4 glass-card hover:border-blue-500/50 transition-all group cursor-pointer"
@@ -5459,9 +5486,6 @@ export default function FleetApp() {
                           window.history.pushState({ stage: 'driver-payment-list' }, '');
                           setStage('driver-payment-list');
                           setDriverPaymentPage(1);
-                          if (user && user[0]) {
-                            fetchDriverPaymentList(user[0]);
-                          }
                         }}
                         disabled={loading}
                         className="bg-[#f0f4ff] border border-blue-200/80 rounded-2xl p-3 sm:p-4 flex flex-col items-center justify-center gap-2 shadow-sm hover:scale-[1.02] active:scale-95 transition-all cursor-pointer group"
