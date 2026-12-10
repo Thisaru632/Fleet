@@ -24,7 +24,7 @@ export async function GET() {
     const defaultVehicles = ["PK-3991"];
     const vehicles = Array.from(new Set([...defaultVehicles, ...dbVehicles, ...(addedVehiclesMeta?.value || [])]));
 
-    const defaultPurposes = ["Hire", "Repair", "Personal", "Fuel", "Office Use"];
+    const defaultPurposes = ["Hire", "Repair", "Personal", "Fuel", "Office Use", "Pick Me"];
     const purposes = Array.from(new Set([...defaultPurposes, ...dbPurposes]));
 
     // Sort alphabetically

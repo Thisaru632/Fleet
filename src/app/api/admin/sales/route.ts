@@ -832,7 +832,7 @@ export async function GET(request: Request) {
       filterOptions: {
         vehicles: allSystemVehicles,
         drivers: uniqueDrivers.filter(Boolean),
-        purposes: ["All", "Hire", "Repair", "Personal", "Fuel", "Office Use"],
+        purposes: ["All", "Hire", "Repair", "Personal", "Fuel", "Office Use", "Pick Me"],
         statuses: ["All", "Approved", "Pending", "Cancelled"]
       }
     });

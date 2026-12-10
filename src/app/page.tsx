@@ -121,7 +121,7 @@ export default function FleetApp() {
   const [fetchingDetails, setFetchingDetails] = useState(false);
   const [options, setOptions] = useState<{ vehicles: string[], purposes: string[] }>({
     vehicles: ['PK-3991'],
-    purposes: ['Fuel', 'Hire', 'Office Use', 'Personal', 'Repair']
+    purposes: ['Fuel', 'Hire', 'Office Use', 'Personal', 'Pick Me', 'Repair']
   });
   const [tripRefs, setTripRefs] = useState<any[]>([]);
   const [frRefs, setFrRefs] = useState<string[]>([]);
@@ -877,6 +877,7 @@ export default function FleetApp() {
     endTs: '',
     totalMileage: '',
     finalPrice: '',
+    pickMeIncome: '',
     fuelStationMeter: '',
     fuelLiterCount: '',
     repairStationMeter: '',
@@ -2894,6 +2895,7 @@ export default function FleetApp() {
         totalMileage: details[22] || '',
         finalPrice: details[23] || '',
         tripPrice: details[23] || '',
+        pickMeIncome: details[23] || '',
         repairStationMeter: details[35] || details[27] || '',
       }));
       setCurrentRef(ref);
@@ -3321,6 +3323,7 @@ export default function FleetApp() {
         if (files.fuelReceipt && !isFuelSubmitted) uploadFiles.push({ name: `${currentRef}_FuelReceipt`, dataUrl: await fileToBase64(files.fuelReceipt) });
         if (files.fuelStationMeterImage && !isFuelSubmitted) uploadFiles.push({ name: `${currentRef}_FuelStationMeter`, dataUrl: await fileToBase64(files.fuelStationMeterImage) });
         if (files.garageEndImage) uploadFiles.push({ name: `${currentRef}_GarageEnd`, dataUrl: await fileToBase64(files.garageEndImage) });
+        if (formData.purpose === 'Pick Me' && files.pickMeScreenshot) uploadFiles.push({ name: `${currentRef}_PickMeScreenshot`, dataUrl: await fileToBase64(files.pickMeScreenshot) });
         if (files.tripStartMeterImage) uploadFiles.push({ name: `${currentRef}_TripStartMeter`, dataUrl: await fileToBase64(files.tripStartMeterImage) });
         if (files.tripEndMeterImage) uploadFiles.push({ name: `${currentRef}_TripEndMeter`, dataUrl: await fileToBase64(files.tripEndMeterImage) });
         if (files.repairReceipt) {
@@ -3385,7 +3388,7 @@ export default function FleetApp() {
         array[17] = formData.folderUrl || '';
         array[18] = formData.folderId || '';
         array[19] = totalMileage || '';
-        array[20] = formData.tripPrice || '';
+        array[20] = formData.purpose === 'Pick Me' ? (formData.pickMeIncome || formData.tripPrice || '') : (formData.tripPrice || '');
         array[32] = formData.repairStationMeter || '';
         if (formData.firstFuelLocation) array[28] = formData.firstFuelLocation;
         if (formData.secondFuelLocation) array[30] = formData.secondFuelLocation;
@@ -3417,7 +3420,7 @@ export default function FleetApp() {
           tripStartMeter: '', tripEndMeter: '', fuelCost: '', repairCost: '', comments: '',
           scDueAmount: '', drvComms: '', startLossMileage: '', endLossMileage: '', pkgBalanceMileage: '', fuelStationMeter: '', fuelLiterCount: '',
         });
-        setFiles({ garageStartImage: null, garageEndImage: null, fuelReceipt: null, repairReceipt: null, fuelStationMeterImage: null, tripStartMeterImage: null, tripEndMeterImage: null });
+        setFiles({ garageStartImage: null, garageEndImage: null, fuelReceipt: null, repairReceipt: null, fuelStationMeterImage: null, tripStartMeterImage: null, tripEndMeterImage: null, pickMeScreenshot: null });
         setIsFuelSubmitted(false);
         setIsTripStartSubmitted(false);
         setIsTripEndSubmitted(false);
@@ -10900,7 +10903,31 @@ export default function FleetApp() {
                         End Trip Details
                       </div>
 
-
+                      {formData.purpose === 'Pick Me' && (
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">PickMe Income (Rs.)</label>
+                            <input
+                              id="pickMeIncome"
+                              type="number"
+                              min="0"
+                              className="w-full w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#18859c] transition-all font-medium shadow-inner py-3"
+                              value={formData.pickMeIncome || ''}
+                              onChange={handleInputChange}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">PickMe Screenshot</label>
+                            <input
+                              id="pickMeScreenshot"
+                              type="file"
+                              accept="image/*"
+                              className="w-full w-full bg-slate-50 border border-slate-200 rounded-2xl p-2 text-[10px] text-slate-800 focus:outline-none focus:border-[#18859c] transition-all font-medium shadow-inner"
+                              onChange={handleFileChange}
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-2">
@@ -11156,7 +11183,7 @@ export default function FleetApp() {
                         { label: 'Start Loc', idx: 29, type: 'text', readOnly: true },
                         { label: 'Driver', idx: 3, type: 'text' },
                         { label: 'Vehicle Num', idx: 4, type: 'select', options: adminData?.filterOptions?.vehicles || [] },
-                        { label: 'Purpose', idx: 5, type: 'select', options: ['Hire', 'Repair', 'Personal', 'Fuel', 'Office Use'] },
+                        { label: 'Purpose', idx: 5, type: 'select', options: ['Hire', 'Repair', 'Personal', 'Fuel', 'Office Use', 'Pick Me'] },
                         { label: 'Garage Start', idx: 6, type: 'number' },
                       ]
                     },
