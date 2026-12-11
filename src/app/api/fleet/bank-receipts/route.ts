@@ -210,6 +210,8 @@ export async function GET(request: Request) {
     // Default: fetch payment list (for admin or filtered by driver + 1 month)
     const driverIdParam = searchParams.get("driverId");
     const oneMonthParam = searchParams.get("oneMonth") === "true";
+    const startDateParam = searchParams.get("startDate");
+    const endDateParam = searchParams.get("endDate");
 
     const receiptFilter: any = {};
     if (driverIdParam && driverIdParam.toLowerCase() !== "admin") {
@@ -218,7 +220,20 @@ export async function GET(request: Request) {
         receiptFilter.driverId = { $in: driverRegexes };
       }
     }
-    if (oneMonthParam) {
+    if (startDateParam || endDateParam) {
+      receiptFilter.createdAt = {};
+      if (startDateParam) {
+        const startDt = new Date(`${startDateParam}T00:00:00+05:30`);
+        if (!isNaN(startDt.getTime())) receiptFilter.createdAt.$gte = startDt;
+      }
+      if (endDateParam) {
+        const endDt = new Date(`${endDateParam}T23:59:59.999+05:30`);
+        if (!isNaN(endDt.getTime())) receiptFilter.createdAt.$lte = endDt;
+      }
+      if (Object.keys(receiptFilter.createdAt).length === 0) {
+        delete receiptFilter.createdAt;
+      }
+    } else if (oneMonthParam) {
       const oneMonthAgo = new Date();
       oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
       receiptFilter.createdAt = { $gte: oneMonthAgo };

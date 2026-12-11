@@ -906,6 +906,16 @@ export default function FleetApp() {
   const [driverPaymentList, setDriverPaymentList] = useState<any[]>([]);
   const [loadingDriverPaymentList, setLoadingDriverPaymentList] = useState(false);
   const [driverPaymentPage, setDriverPaymentPage] = useState(1);
+  const getDriverPaymentDefaultRange = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const mm = String(m).padStart(2, '0');
+    const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, '0');
+    return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${lastDay}` };
+  };
+  const [driverPaymentFromDate, setDriverPaymentFromDate] = useState(() => getDriverPaymentDefaultRange().from);
+  const [driverPaymentToDate, setDriverPaymentToDate] = useState(() => getDriverPaymentDefaultRange().to);
   const [rejectPaymentTarget, setRejectPaymentTarget] = useState<{ id: string; reference?: string } | null>(null);
   const [rejectReasonText, setRejectReasonText] = useState('');
   const [editingDriverPayment, setEditingDriverPayment] = useState<any | null>(null);
@@ -914,21 +924,28 @@ export default function FleetApp() {
   const [editDriverReceiptFile, setEditDriverReceiptFile] = useState<File | null>(null);
   const [resubmittingDriverPayment, setResubmittingDriverPayment] = useState(false);
 
-  const fetchDriverPaymentList = async (drvId?: string) => {
+  const fetchDriverPaymentList = async (drvId?: string, fromDate?: string, toDate?: string) => {
     const idToUse = drvId || user?.[0];
     if (!idToUse) return;
+    const start = fromDate ?? driverPaymentFromDate;
+    const end = toDate ?? driverPaymentToDate;
     setLoadingDriverPaymentList(true);
     try {
-      const res = await fetch(`/api/fleet/bank-receipts?driverId=${encodeURIComponent(idToUse)}&oneMonth=true&_t=${Date.now()}`);
+      const params = new URLSearchParams({
+        driverId: idToUse,
+        ...(start ? { startDate: start } : {}),
+        ...(end ? { endDate: end } : {}),
+        _t: String(Date.now()),
+      });
+      const res = await fetch(`/api/fleet/bank-receipts?${params.toString()}`);
       const data = await safeJson(res);
       if (data && Array.isArray(data.receipts)) {
-        const oneMonthAgo = new Date();
-        oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-        const oneMonthAgoMs = oneMonthAgo.getTime();
         const filtered = data.receipts.filter((r: any) => {
-          if (!r.createdAt) return true;
-          const t = new Date(r.createdAt).getTime();
-          return isNaN(t) || t >= oneMonthAgoMs;
+          if (!r.createdAt) return !start && !end;
+          const submittedDate = new Date(r.createdAt).toLocaleString('sv-SE').slice(0, 10);
+          if (start && submittedDate < start) return false;
+          if (end && submittedDate > end) return false;
+          return true;
         });
         setDriverPaymentList(filtered);
       }
@@ -4540,7 +4557,7 @@ export default function FleetApp() {
                           handleSwitchBackToAdmin();
                           return;
                         }
-                        const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                        const switcherDrivers = (allDriversList.length > 0 ? allDriversList : (adminData?.driversList || [])).filter((d: any) => String(d.status || 'Active').trim().toLowerCase() === 'active');
                         const found = switcherDrivers.find((d: any) => String(d.username) === code);
                         if (found) {
                           handleSwitchToDriverAccount(found);
@@ -4550,7 +4567,7 @@ export default function FleetApp() {
                       title="Switch to Driver Fleet Account"
                     >
                       {(() => {
-                        const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                        const switcherDrivers = (allDriversList.length > 0 ? allDriversList : (adminData?.driversList || [])).filter((d: any) => String(d.status || 'Active').trim().toLowerCase() === 'active');
                         return (
                           <>
                             {adminOriginUser && !switcherDrivers.some((d: any) => String(d.username) === String(adminOriginUser[0])) && (
@@ -5151,7 +5168,7 @@ export default function FleetApp() {
                             handleSwitchBackToAdmin();
                             return;
                           }
-                          const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                          const switcherDrivers = (allDriversList.length > 0 ? allDriversList : (adminData?.driversList || [])).filter((d: any) => String(d.status || 'Active').trim().toLowerCase() === 'active');
                           const found = switcherDrivers.find((d: any) => String(d.username) === code);
                           if (found) {
                             handleSwitchToDriverAccount(found);
@@ -5161,7 +5178,7 @@ export default function FleetApp() {
                         title="Switch Driver Account"
                       >
                         {(() => {
-                          const switcherDrivers = allDriversList.length > 0 ? allDriversList : (adminData?.driversList || []);
+                          const switcherDrivers = (allDriversList.length > 0 ? allDriversList : (adminData?.driversList || [])).filter((d: any) => String(d.status || 'Active').trim().toLowerCase() === 'active');
                           return (
                             <>
                               {adminOriginUser && !switcherDrivers.some((d: any) => String(d.username) === String(adminOriginUser[0])) && (
@@ -5902,12 +5919,44 @@ export default function FleetApp() {
                       </div>
                       <div>
                         <h3 className="font-extrabold text-base text-slate-900 leading-tight">Payment List</h3>
-                        <p className="text-[11px] text-slate-400 font-medium">Last 1 month submitted bank receipts</p>
+                        <p className="text-[11px] text-slate-400 font-medium">Submitted bank receipts</p>
                       </div>
                     </div>
                     <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2.5 py-1 rounded-full shrink-0">
                       {totalRecords} {totalRecords === 1 ? 'Record' : 'Records'}
                     </span>
+                  </div>
+
+                  {/* Submitted Date Range Filter */}
+                  <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-2.5 flex items-end gap-2">
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <label className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wider block">From Date</label>
+                      <input
+                        type="date"
+                        value={driverPaymentFromDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDriverPaymentFromDate(val);
+                          setDriverPaymentPage(1);
+                          fetchDriverPaymentList(user?.[0], val, driverPaymentToDate);
+                        }}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:border-blue-400"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <label className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wider block">To Date</label>
+                      <input
+                        type="date"
+                        value={driverPaymentToDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDriverPaymentToDate(val);
+                          setDriverPaymentPage(1);
+                          fetchDriverPaymentList(user?.[0], driverPaymentFromDate, val);
+                        }}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-[11px] font-bold text-slate-700 focus:outline-none focus:border-blue-400"
+                      />
+                    </div>
                   </div>
 
                   {loadingDriverPaymentList ? (
@@ -5922,7 +5971,7 @@ export default function FleetApp() {
                       </div>
                       <p className="text-sm font-extrabold text-slate-700">No Receipts Found</p>
                       <p className="text-xs text-slate-400 max-w-xs">
-                        No submitted bank receipts found in the last 1 month.
+                        No submitted bank receipts found for the selected date range.
                       </p>
                     </div>
                   ) : (
@@ -5951,7 +6000,12 @@ export default function FleetApp() {
                               <React.Fragment key={p._id || idx}>
                               <tr className="hover:bg-slate-50/70 transition-colors">
                                 <td className="py-2.5 px-2 text-[11px] sm:text-xs font-extrabold text-slate-800 font-mono whitespace-nowrap">
-                                  {p.tripRef || p.reference}
+                                  <div>{p.tripRef || p.reference}</div>
+                                  {p.createdAt && (
+                                    <div className="text-[9px] font-medium text-slate-400 mt-0.5">
+                                      {new Date(p.createdAt).toLocaleString('sv-SE').replace('T', ' ')}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-2 text-[11px] sm:text-xs font-bold text-emerald-600 whitespace-nowrap">
                                   Rs. {receiptValNum.toLocaleString()}
