@@ -893,6 +893,7 @@ export default function FleetApp() {
   });
   const [bankReceiptFile, setBankReceiptFile] = useState<File | null>(null);
   const [pendingFleetHireRefs, setPendingFleetHireRefs] = useState<any[]>([]);
+  const [showUnpaidHiresWarning, setShowUnpaidHiresWarning] = useState(false);
   const [submittingBankReceipt, setSubmittingBankReceipt] = useState(false);
   const [selectedBankTripDetails, setSelectedBankTripDetails] = useState<any>(null);
   const [loadingBankTripDetails, setLoadingBankTripDetails] = useState(false);
@@ -1655,7 +1656,7 @@ export default function FleetApp() {
     if (savedUser) {
       const parsedUser = normalizeUserCode(JSON.parse(savedUser), 'fleetUser');
       setUser(parsedUser);
-      fetchInitialData(parsedUser[0]);
+      fetchInitialData(parsedUser[0], true);
       if (typeof window !== 'undefined' && String(parsedUser?.[2] || '').toLowerCase() === 'admin') {
         const sp = new URLSearchParams(window.location.search);
         const tabParam = sp.get('tab');
@@ -1744,7 +1745,7 @@ export default function FleetApp() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const fetchInitialData = async (drvId: string) => {
+  const fetchInitialData = async (drvId: string, showWarningOnLoad = false) => {
     try {
       const optPromise = fetch('/api/fleet/options')
         .then(safeJson)
@@ -1769,6 +1770,15 @@ export default function FleetApp() {
         .then((data) => {
           if (data && data.pendingRefs) {
             setPendingFleetHireRefs(data.pendingRefs);
+            if (showWarningOnLoad) {
+              const currYm = new Date().toLocaleString('sv-SE').slice(0, 7);
+              const currMonthUnpaid = data.pendingRefs.filter((r: any) => String(r.startTs || '').trim().slice(0, 7) === currYm);
+              if (currMonthUnpaid.length > 0) {
+                setShowUnpaidHiresWarning(true);
+              } else {
+                setShowUnpaidHiresWarning(false);
+              }
+            }
           }
         })
         .catch((err) => console.error('Error fetching pending fleet hire refs:', err));
@@ -1831,7 +1841,7 @@ export default function FleetApp() {
     ];
     localStorage.setItem('fleetUser', JSON.stringify(nextUser));
     setUser(nextUser);
-    fetchInitialData(nextUser[0]);
+    fetchInitialData(nextUser[0], true);
   };
 
   const handleSwitchBackToAdmin = () => {
@@ -1841,7 +1851,7 @@ export default function FleetApp() {
     const restored = adminOriginUser;
     setAdminOriginUser(null);
     setUser(restored);
-    fetchInitialData(restored[0]);
+    fetchInitialData(restored[0], true);
   };
 
   const fetchSentMessages = async () => {
@@ -4063,7 +4073,7 @@ export default function FleetApp() {
     );
   };
 
-  if (!user) return <LoginModal onLogin={(u) => { setUser(u); fetchInitialData(u[0]); }} />;
+  if (!user) return <LoginModal onLogin={(u) => { setUser(u); fetchInitialData(u[0], true); }} />;
 
   return (
     <>
@@ -11150,6 +11160,123 @@ export default function FleetApp() {
             </div>
           )}
         </AnimatePresence>
+        {/* Unpaid Current-Month Hires Warning Popup (Driver Side) */}
+        <AnimatePresence>
+          {showUnpaidHiresWarning && stage !== 'admin' && (() => {
+            const currYm = new Date().toLocaleString('sv-SE').slice(0, 7);
+            const currMonthUnpaid = (pendingFleetHireRefs || []).filter(
+              (r: any) => String(r.startTs || '').trim().slice(0, 7) === currYm
+            );
+            if (currMonthUnpaid.length === 0) return null;
+            const currMonthLabel = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+            return (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                  className="w-full max-w-md bg-white border border-amber-200 rounded-3xl shadow-2xl overflow-hidden text-slate-800"
+                >
+                  <div className="bg-gradient-to-r from-amber-500 to-rose-500 px-5 py-4 flex items-center justify-between text-white">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                        <AlertCircle className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black uppercase tracking-wide leading-tight">Not Paid Hires Warning</h3>
+                        <p className="text-[11px] font-semibold text-white/90">{currMonthLabel} • {currMonthUnpaid.length} Pending {currMonthUnpaid.length === 1 ? 'Hire' : 'Hires'}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowUnpaidHiresWarning(false)}
+                      className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer"
+                      aria-label="Close"
+                    >
+                      <X className="w-4 h-4 text-white" />
+                    </button>
+                  </div>
+
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+                      Please submit bank deposit receipts for the following unpaid cash hires from this month:
+                    </p>
+
+                    <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                      {currMonthUnpaid.map((r: any, idx: number) => {
+                        const finalPriceVal = Number(String(r.finalPrice ?? 0).replace(/[^\d.-]/g, '')) || 0;
+                        const scDueVal = Number(String(r.scDue ?? 0).replace(/[^\d.-]/g, '')) || 0;
+                        const displayAmount = finalPriceVal > 0 ? finalPriceVal : scDueVal;
+                        return (
+                          <div
+                            key={`${r.reference}-${r.tripRef}-${idx}`}
+                            className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-slate-900 font-mono">
+                                  {r.tripRef || r.reference}
+                                </span>
+                                {r.tripRef && r.reference && (
+                                  <span className="text-[9.5px] font-bold text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                    {r.reference}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] font-medium text-slate-500 mt-0.5">
+                                {r.vehicle ? `${r.vehicle} • ` : ''}{String(r.startTs || '').split(' ')[0] || ''}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-xs font-black text-rose-600">
+                                Rs. {displayAmount.toLocaleString()}
+                              </div>
+                              {scDueVal > 0 && finalPriceVal > 0 && scDueVal !== finalPriceVal && (
+                                <div className="text-[9.5px] font-bold text-slate-500">
+                                  SC Due: Rs. {scDueVal.toLocaleString()}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowUnpaidHiresWarning(false)}
+                        className="flex-1 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowUnpaidHiresWarning(false);
+                          window.history.pushState({ stage: 'bank-receipts' }, '');
+                          setStage('bank-receipts');
+                          setBankReceiptForm({ reference: '', receiptValue: '', comments: '' });
+                          setSelectedBankTripDetails(null);
+                          setBankReceiptFile(null);
+                        }}
+                        className="flex-[1.5] py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors cursor-pointer"
+                      >
+                        Submit Receipt
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
+
         {/* PWA Install Popup */}
         <AnimatePresence>
           {showInstallPopup && (
