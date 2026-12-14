@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { getDrive } from "@/lib/google";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
+import { getCompanyIdFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const body = await request.json();
     const timestamp = body.timestamp || new Date().toISOString();
     const drvId = body.drvId || "Unknown";
@@ -76,6 +78,7 @@ export async function POST(request: Request) {
       driverId: drvId,
       folderUrl,
       folderId,
+      companyId,
       rawValues: ["Pending", newReference, timestamp, drvId, "", "", "", "", "", "", "", "", "", 0, "", "", "", "", "", "", folderUrl, folderId]
     });
 

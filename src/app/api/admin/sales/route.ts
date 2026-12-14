@@ -7,6 +7,7 @@ import DriverAdjustment from "@/models/DriverAdjustment";
 import AccountSheet from "@/models/AccountSheet";
 import BankReceipt from "@/models/BankReceipt";
 import { LAKMOBILE_BASE_URL as LAK_BASE_URL, LAKMOBILE_TENANT as LAK_TENANT, getLakAuthHeader } from "@/lib/lakmobile";
+import { companyQuery, getCompanyIdFromRequest, isMainFleetCompany, scopedMetadataKey } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -135,6 +136,10 @@ async function fetchLakMobileMetaMap(
 }
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
+  const cFilter = companyQuery(companyId);
+  const isMainSenu = isMainFleetCompany(companyId);
+
   const { searchParams } = new URL(request.url);
   const startDate = searchParams.get("startDate");
   const endDate = searchParams.get("endDate");
@@ -150,7 +155,7 @@ export async function GET(request: Request) {
 
     // Base query conditions (dates, purpose, vehicle, driver)
     const baseQuery: any = {};
-    const baseConditions: any[] = [];
+    const baseConditions: any[] = [cFilter];
 
     if (startDate || endDate) {
       const dateCond: any = {};
@@ -350,12 +355,12 @@ export async function GET(request: Request) {
           }
         }
       ]),
-      Trip.distinct("vehicle"),
-      Trip.distinct("driverId"),
-      User.find({}, { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }).lean(),
-      SheetMetadata.findOne({ key: "added_vehicles" }).lean(),
+      Trip.distinct("vehicle", cFilter),
+      Trip.distinct("driverId", cFilter),
+      User.find(cFilter, { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }).lean(),
+      SheetMetadata.findOne({ key: scopedMetadataKey("added_vehicles", companyId) }).lean(),
       Trip.find(query, { reference: 1, driverId: 1, paymentStatus: 1, rawValues: 1, vehicle: 1, status: 1, finalPrice: 1, purpose: 1 }).lean(),
-      BankReceipt.find({}, { reference: 1, tripRef: 1, status: 1, receiptValue: 1, imageName: 1 }).lean().catch(() => [])
+      BankReceipt.find(cFilter, { reference: 1, tripRef: 1, status: 1, receiptValue: 1, imageName: 1 }).lean().catch(() => [])
     ]);
 
     // KPI mapping
@@ -400,7 +405,7 @@ export async function GET(request: Request) {
     });
 
     const tripRefs = (allTripsRaw || []).map((t: any) => String(t.rawValues?.[12] || '').trim()).filter(Boolean);
-    const accountData = tripRefs.length > 0
+    const accountData = isMainSenu && tripRefs.length > 0
       ? await AccountSheet.find(
           {
             $or: [
@@ -460,7 +465,7 @@ export async function GET(request: Request) {
     // Charts mapping
     const chartsData = chartsAggregation[0];
     const dailySales = chartsData.byDate.map((d: any) => ({ date: d._id, sales: d.sales }));
-    const allSystemVehicles = Array.from(new Set(["PK-3991", ...uniqueVehicles.filter(Boolean), ...(addedVehiclesMeta?.value || [])])).filter(Boolean);
+    const allSystemVehicles = Array.from(new Set([...(isMainSenu ? ["PK-3991"] : []), ...uniqueVehicles.filter(Boolean), ...(addedVehiclesMeta?.value || [])])).filter(Boolean);
     const vehicleSalesMap = new Map<string, any>();
 
     chartsData.byVehicle.forEach((d: any) => {
@@ -534,7 +539,7 @@ export async function GET(request: Request) {
       if (br.tripRef) bankReceiptMap.set(String(br.tripRef).trim().toUpperCase(), br);
     });
 
-    const lakMetaMap = await fetchLakMobileMetaMap(rawTripsForPage);
+    const lakMetaMap = isMainSenu ? await fetchLakMobileMetaMap(rawTripsForPage) : new Map<string, { isCredit: boolean; endTime: string }>();
 
     const nowColomboForFilter = new Intl.DateTimeFormat("sv-SE", {
       timeZone: "Asia/Colombo",
@@ -749,7 +754,7 @@ export async function GET(request: Request) {
     });
     
     const adjustments = await DriverAdjustment.find(
-      {},
+      cFilter,
       { driverCode: 1, month: 1, salaryAdvance: 1, shorts: 1, excess: 1, inclusions: 1, exclusions: 1, comment: 1, exclusionsComment: 1 }
     ).lean();
     const adjMap = new Map();

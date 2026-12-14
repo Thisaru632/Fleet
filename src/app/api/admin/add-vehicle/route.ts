@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import SheetMetadata from "@/models/SheetMetadata";
+import { getCompanyIdFromRequest, scopedMetadataKey } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
+    const vehiclesKey = scopedMetadataKey("added_vehicles", companyId);
     const { vehicleNumber } = await request.json();
 
     if (!vehicleNumber) {
@@ -15,11 +18,11 @@ export async function POST(request: Request) {
     await dbConnect();
 
     // Fetch the added_vehicles array from SheetMetadata
-    let metadata = await SheetMetadata.findOne({ key: "added_vehicles" });
+    let metadata = await SheetMetadata.findOne({ key: vehiclesKey });
     
     if (!metadata) {
       metadata = new SheetMetadata({
-        key: "added_vehicles",
+        key: vehiclesKey,
         value: [vehicleNumber]
       });
     } else {

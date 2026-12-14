@@ -13,6 +13,7 @@ const BankReceiptSchema: Schema = new Schema({
   status: { type: String, default: "Submitted" },
   reviewedBy: { type: String, default: "" },
   rejectionReason: { type: String, default: "" },
+  companyId: { type: String, default: "SENU", index: true },
 }, { timestamps: true });
 
 BankReceiptSchema.index({ createdAt: -1 });

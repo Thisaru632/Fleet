@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import User from "@/models/User";
+import { companyQuery, getCompanyIdFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
     const users = await User.find(
-      {},
+      companyQuery(companyId),
       { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }
     )
       .sort({ username: 1 })

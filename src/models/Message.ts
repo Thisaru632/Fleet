@@ -7,7 +7,8 @@ const MessageSchema: Schema = new Schema({
   phoneNumber: { type: String },
   message: { type: String, required: true },
   isRead: { type: Boolean, default: false },
-  sender: { type: String, default: 'Driver' }
+  sender: { type: String, default: 'Driver' },
+  companyId: { type: String, default: "SENU", index: true }
 }, { timestamps: true });
 
 export default mongoose.models.Message || mongoose.model("Message", MessageSchema);

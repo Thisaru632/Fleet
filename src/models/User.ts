@@ -8,6 +8,7 @@ const UserSchema: Schema = new Schema({
   name: { type: String },
   phone: { type: String },
   status: { type: String, default: "Active" },
+  companyId: { type: String, default: "SENU" },
   // Store the raw array just in case
   rawValues: { type: [Schema.Types.Mixed] },
 }, { timestamps: true });

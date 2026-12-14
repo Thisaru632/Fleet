@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
 import DriverAdjustment from "@/models/DriverAdjustment";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
   const { searchParams } = new URL(request.url);
   const drvId = searchParams.get("drvId");
   const year = searchParams.get("year");   // YYYY
@@ -33,18 +35,26 @@ export async function GET(request: Request) {
 
     const [trips, adj] = (await Promise.all([
       Trip.find(
-        {
-          driverId: { $in: drvVariants },
-          purpose: { $in: ["Hire", "hire", "HIRE"] },
-          "rawValues.7": { $gte: startDateStr, $lte: endDateStr }
-        },
+        withCompanyFilter(
+          {
+            driverId: { $in: drvVariants },
+            purpose: { $in: ["Hire", "hire", "HIRE"] },
+            "rawValues.7": { $gte: startDateStr, $lte: endDateStr }
+          },
+          companyId
+        ),
         { reference: 1, commission: 1, timestamp: 1, rawValues: 1 },
         { sort: { "rawValues.7": 1 }, allowDiskUse: true }
       ).lean(),
-      DriverAdjustment.findOne({
-        driverCode: { $in: drvVariants },
-        month: monthKey
-      }).lean()
+      DriverAdjustment.findOne(
+        withCompanyFilter(
+          {
+            driverCode: { $in: drvVariants },
+            month: monthKey
+          },
+          companyId
+        )
+      ).lean()
     ])) as [any[], any];
 
     const ZERO_SALARY_TRIP_REFS = new Set(['20260879626', '20260879925', 'FR07452', 'FR7452', 'FR7525', 'FR07525']);

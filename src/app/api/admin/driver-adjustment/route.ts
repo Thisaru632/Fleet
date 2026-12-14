@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import DriverAdjustment from "@/models/DriverAdjustment";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
     const body = await request.json();
     const { driverCode, month, salaryAdvance, shorts, excess, inclusions, exclusions, comment, exclusionsComment } = body;
@@ -23,8 +25,8 @@ export async function POST(request: Request) {
     const exclusionsCommentStr = exclusionsComment ? exclusionsComment.toString().trim() : "";
 
     const updated = await DriverAdjustment.findOneAndUpdate(
-      { driverCode: driverCode.toString().trim(), month: month.toString().trim() },
-      { $set: { salaryAdvance: numAdvance, shorts: numShorts, excess: numExcess, inclusions: numInclusions, exclusions: numExclusions, comment: commentStr, exclusionsComment: exclusionsCommentStr } },
+      withCompanyFilter({ driverCode: driverCode.toString().trim(), month: month.toString().trim() }, companyId),
+      { $set: { companyId, salaryAdvance: numAdvance, shorts: numShorts, excess: numExcess, inclusions: numInclusions, exclusions: numExclusions, comment: commentStr, exclusionsComment: exclusionsCommentStr } },
       { upsert: true, new: true }
     );
 

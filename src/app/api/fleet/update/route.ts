@@ -3,12 +3,14 @@ import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
 import { getDrive } from "@/lib/google";
 import { Readable } from "stream";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { stage, ref, array, files } = await request.json();
     
     if (!ref) {
@@ -17,7 +19,7 @@ export async function POST(request: Request) {
 
     await dbConnect();
 
-    const trip = await Trip.findOne({ reference: ref.trim() });
+    const trip = await Trip.findOne(withCompanyFilter({ reference: ref.trim() }, companyId));
 
     if (!trip) {
       return NextResponse.json({ error: "Reference not found" }, { status: 404 });

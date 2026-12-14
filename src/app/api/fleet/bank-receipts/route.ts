@@ -4,11 +4,12 @@ import Trip from "@/models/Trip";
 import BankReceipt from "@/models/BankReceipt";
 import User from "@/models/User";
 import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader } from "@/lib/lakmobile";
+import { companyQuery, getCompanyIdFromRequest, isMainFleetCompany, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-async function resolveDriverIdRegexes(driverId: string): Promise<RegExp[]> {
+async function resolveDriverIdRegexes(driverId: string, companyId?: string): Promise<RegExp[]> {
   const clean = driverId.trim();
   if (!clean) return [];
   const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -16,14 +17,19 @@ async function resolveDriverIdRegexes(driverId: string): Promise<RegExp[]> {
   const idSet = new Set<string>([clean.toUpperCase()]);
 
   try {
-    const matchedUsers = await User.find({
-      $or: [
-        { username: primaryRegex },
-        { driverId: primaryRegex },
-        { "rawValues.0": primaryRegex },
-        { "rawValues.3": primaryRegex },
-      ],
-    }).lean();
+    const matchedUsers = await User.find(
+      withCompanyFilter(
+        {
+          $or: [
+            { username: primaryRegex },
+            { driverId: primaryRegex },
+            { "rawValues.0": primaryRegex },
+            { "rawValues.3": primaryRegex },
+          ],
+        },
+        companyId
+      )
+    ).lean();
 
     matchedUsers.forEach((u: any) => {
       if (u.username) idSet.add(String(u.username).trim().toUpperCase());
@@ -83,6 +89,8 @@ async function fetchLakMobileCashRefSet(): Promise<Set<string> | null> {
 
 export async function GET(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
+    const isMainSenu = isMainFleetCompany(companyId);
     await dbConnect();
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type");
@@ -115,17 +123,17 @@ export async function GET(request: Request) {
       };
 
       if (driverId && driverId.toLowerCase() !== "admin") {
-        const driverRegexes = await resolveDriverIdRegexes(driverId);
+        const driverRegexes = await resolveDriverIdRegexes(driverId, companyId);
         query.driverId = driverRegexes.length === 1 ? driverRegexes[0] : { $in: driverRegexes };
       }
 
       // Fetch active receipts, candidate trips, and Lak Mobile cash bookings in parallel
       const [activeReceipts, trips, lakCashSet] = await Promise.all([
         BankReceipt.find(
-          { status: { $in: ["Submitted", "Approved"] } },
+          withCompanyFilter({ status: { $in: ["Submitted", "Approved"] } }, companyId),
           { reference: 1, tripRef: 1 }
         ).lean(),
-        Trip.find(query, {
+        Trip.find(withCompanyFilter(query, companyId), {
           reference: 1,
           driverId: 1,
           vehicle: 1,
@@ -138,7 +146,7 @@ export async function GET(request: Request) {
           purpose: 1,
           paymentStatus: 1
         }).sort({ createdAt: -1 }).limit(100).lean(),
-        fetchLakMobileCashRefSet()
+        isMainSenu ? fetchLakMobileCashRefSet() : Promise.resolve(null)
       ]);
 
       const activeUploadedSet = new Set<string>();
@@ -215,7 +223,7 @@ export async function GET(request: Request) {
 
     const receiptFilter: any = {};
     if (driverIdParam && driverIdParam.toLowerCase() !== "admin") {
-      const driverRegexes = await resolveDriverIdRegexes(driverIdParam);
+      const driverRegexes = await resolveDriverIdRegexes(driverIdParam, companyId);
       if (driverRegexes.length > 0) {
         receiptFilter.driverId = { $in: driverRegexes };
       }
@@ -239,18 +247,24 @@ export async function GET(request: Request) {
       receiptFilter.createdAt = { $gte: oneMonthAgo };
     }
 
-    const receipts = await BankReceipt.find(receiptFilter).sort({ createdAt: -1 }).lean();
+    const receipts = await BankReceipt.find(withCompanyFilter(receiptFilter, companyId)).sort({ createdAt: -1 }).lean();
 
     const refs = receipts.map((r: any) => r.reference).filter(Boolean);
     const tripRefs = receipts.map((r: any) => r.tripRef).filter(Boolean);
 
-    const trips = await Trip.find({
-      $or: [
-        { reference: { $in: refs } },
-        { "rawValues.1": { $in: refs } },
-        { "rawValues.12": { $in: tripRefs } }
-      ]
-    }, { reference: 1, rawValues: 1, finalPrice: 1 }).lean();
+    const trips = await Trip.find(
+      withCompanyFilter(
+        {
+          $or: [
+            { reference: { $in: refs } },
+            { "rawValues.1": { $in: refs } },
+            { "rawValues.12": { $in: tripRefs } }
+          ]
+        },
+        companyId
+      ),
+      { reference: 1, rawValues: 1, finalPrice: 1 }
+    ).lean();
 
     const tripMap = new Map();
     trips.forEach((t: any) => {
@@ -281,6 +295,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
     const { reference, receiptValue, comments, fileData, fileName, driverId } = await request.json();
 
@@ -294,7 +309,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Receipt image is required" }, { status: 400 });
     }
 
-    const trip = await Trip.findOne({ reference: reference.trim() });
+    const trip = await Trip.findOne(withCompanyFilter({ reference: reference.trim() }, companyId));
     const tripVehicle = trip?.vehicle || trip?.rawValues?.[4] || "";
     const tripRefVal = trip?.rawValues?.[12] || "";
     const finalDriver = driverId || trip?.driverId || "Unknown";
@@ -321,7 +336,8 @@ export async function POST(request: Request) {
       comments: comments || "",
       imageName: imgName,
       imageDataUrl: fileData,
-      status: "Submitted"
+      status: "Submitted",
+      companyId
     });
 
     await bankReceipt.save();
@@ -335,6 +351,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
     const {
       id,
@@ -352,7 +369,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "ID is required" }, { status: 400 });
     }
 
-    const existingReceipt: any = await BankReceipt.findById(id).lean();
+    const existingReceipt: any = await BankReceipt.findOne(withCompanyFilter({ _id: id }, companyId)).lean();
     if (!existingReceipt) {
       return NextResponse.json({ error: "Bank receipt not found" }, { status: 404 });
     }
@@ -395,12 +412,15 @@ export async function PATCH(request: Request) {
 
       if (updatedReceipt.reference || updatedReceipt.tripRef) {
         await Trip.updateMany(
-          {
-            $or: [
-              ...(updatedReceipt.reference ? [{ reference: updatedReceipt.reference.trim() }, { "rawValues.1": updatedReceipt.reference.trim() }] : []),
-              ...(updatedReceipt.tripRef ? [{ "rawValues.12": updatedReceipt.tripRef.trim() }] : [])
-            ]
-          },
+          withCompanyFilter(
+            {
+              $or: [
+                ...(updatedReceipt.reference ? [{ reference: updatedReceipt.reference.trim() }, { "rawValues.1": updatedReceipt.reference.trim() }] : []),
+                ...(updatedReceipt.tripRef ? [{ "rawValues.12": updatedReceipt.tripRef.trim() }] : [])
+              ]
+            },
+            companyId
+          ),
           { $set: { paymentStatus: "Submitted" } }
         );
       }
@@ -447,12 +467,15 @@ export async function PATCH(request: Request) {
     // Also update Trip.paymentStatus if the trip exists (match by reference or tripRef)
     if (receipt.reference || receipt.tripRef) {
       await Trip.updateMany(
-        {
-          $or: [
-            ...(receipt.reference ? [{ reference: receipt.reference.trim() }, { "rawValues.1": receipt.reference.trim() }] : []),
-            ...(receipt.tripRef ? [{ "rawValues.12": receipt.tripRef.trim() }] : [])
-          ]
-        },
+        withCompanyFilter(
+          {
+            $or: [
+              ...(receipt.reference ? [{ reference: receipt.reference.trim() }, { "rawValues.1": receipt.reference.trim() }] : []),
+              ...(receipt.tripRef ? [{ "rawValues.12": receipt.tripRef.trim() }] : [])
+            ]
+          },
+          companyId
+        ),
         { $set: { paymentStatus: status } }
       );
     }

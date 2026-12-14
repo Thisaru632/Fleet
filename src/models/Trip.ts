@@ -18,6 +18,7 @@ const TripSchema: Schema = new Schema({
   folderId: { type: String },
   images: { type: [{ name: String, dataUrl: String }], default: [] },
   rawValues: { type: [Schema.Types.Mixed] }, 
+  companyId: { type: String, default: "SENU", index: true },
 }, { timestamps: true });
 
 TripSchema.index({ timestamp: -1 });

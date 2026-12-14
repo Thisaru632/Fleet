@@ -2,10 +2,19 @@ import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import AccountSheet from "@/models/AccountSheet";
 import SheetMetadata from "@/models/SheetMetadata";
+import { getCompanyIdFromRequest, isMainFleetCompany } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
+  if (!isMainFleetCompany(companyId)) {
+    return NextResponse.json({
+      data: [],
+      headers: [],
+      pagination: { page: 1, limit: 50, totalItems: 0, totalPages: 0 },
+    });
+  }
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get("page") || "1");
   const limit = parseInt(searchParams.get("limit") || "50");

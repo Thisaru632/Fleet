@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
   const { searchParams } = new URL(request.url);
   const ref = searchParams.get("ref");
 
@@ -14,7 +16,7 @@ export async function GET(request: Request) {
 
   try {
     await dbConnect();
-    const trip = await Trip.findOne({ reference: ref }, { images: 1 }).lean();
+    const trip = await Trip.findOne(withCompanyFilter({ reference: ref }, companyId), { images: 1 }).lean();
     
     if (!trip) {
       return NextResponse.json({ error: "Trip not found" }, { status: 404 });
@@ -29,6 +31,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { ref, name, dataUrl } = await request.json();
 
     if (!ref || !dataUrl) {
@@ -36,7 +39,7 @@ export async function POST(request: Request) {
     }
 
     await dbConnect();
-    const trip = await Trip.findOne({ reference: ref });
+    const trip = await Trip.findOne(withCompanyFilter({ reference: ref }, companyId));
 
     if (!trip) {
       return NextResponse.json({ error: "Trip record not found" }, { status: 404 });
@@ -61,6 +64,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { ref, index, name } = await request.json();
 
     if (!ref) {
@@ -68,7 +72,7 @@ export async function DELETE(request: Request) {
     }
 
     await dbConnect();
-    const trip = await Trip.findOne({ reference: ref });
+    const trip = await Trip.findOne(withCompanyFilter({ reference: ref }, companyId));
 
     if (!trip) {
       return NextResponse.json({ error: "Trip record not found" }, { status: 404 });

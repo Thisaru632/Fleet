@@ -10,6 +10,7 @@ const DriverAdjustmentSchema: Schema = new Schema({
   exclusions: { type: Number, default: 0 },
   comment: { type: String, default: "" },
   exclusionsComment: { type: String, default: "" },
+  companyId: { type: String, default: "SENU", index: true },
 }, { timestamps: true });
 
 DriverAdjustmentSchema.index({ driverCode: 1, month: 1 }, { unique: true });

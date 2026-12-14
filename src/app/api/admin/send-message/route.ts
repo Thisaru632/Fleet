@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Message from "@/models/Message";
+import { getCompanyIdFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { driverIds, message } = await request.json();
 
     if (!message || !driverIds || !Array.isArray(driverIds) || driverIds.length === 0) {
@@ -21,7 +23,8 @@ export async function POST(request: Request) {
       timestamp,
       driverId: drvId,
       message,
-      sender: 'Admin'
+      sender: 'Admin',
+      companyId
     }));
 
     await Message.insertMany(messages);

@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Message from "@/models/Message";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { drvId, drvName, drvPhone, message } = await request.json();
 
     if (!message || !drvId) {
@@ -24,6 +26,7 @@ export async function POST(request: Request) {
       driverName: drvName,
       phoneNumber: drvPhone,
       message,
+      companyId,
     });
 
     await newMessage.save();
@@ -36,6 +39,7 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { searchParams } = new URL(request.url);
     const drvId = searchParams.get('drvId');
     const type = searchParams.get('type') || 'sent';
@@ -46,7 +50,7 @@ export async function GET(request: Request) {
 
     await dbConnect();
     
-    const query: any = { driverId: drvId };
+    const query: any = withCompanyFilter({ driverId: drvId }, companyId);
     
     if (type === 'inbox') {
       // Admin to Driver (includes old "ghost" admin messages that lack driverName due to mongoose cache strict stripping)

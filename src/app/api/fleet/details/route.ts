@@ -3,6 +3,7 @@ import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
 import AccountSheet from "@/models/AccountSheet";
 import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader as getAuthHeader } from "@/lib/lakmobile";
+import { getCompanyIdFromRequest, isMainFleetCompany, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,6 +31,8 @@ async function fetchBookingDetailFromLakMobile(id: string): Promise<any> {
 }
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
+  const isMainSenu = isMainFleetCompany(companyId);
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type"); // "trip" or "fr"
   const ref = searchParams.get("ref");
@@ -42,6 +45,9 @@ export async function GET(request: Request) {
     await dbConnect();
     
     if (type === "trip") {
+      if (!isMainSenu) {
+        return NextResponse.json({ details: null });
+      }
       const trimmedRef = ref.trim();
 
       // 1. Try direct fetch from Lak Mobile live API first
@@ -154,7 +160,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ details: raw });
     } else {
       // MOVED to MongoDB for "fr" (Fleet data)
-      const trip = await Trip.findOne({ reference: ref.trim() }, { 'images.dataUrl': 0 }).lean() as any;
+      const trip = await Trip.findOne(withCompanyFilter({ reference: ref.trim() }, companyId), { 'images.dataUrl': 0 }).lean() as any;
       
       if (!trip) {
         return NextResponse.json({ error: "Reference not found" }, { status: 404 });

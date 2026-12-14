@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import User from "@/models/User";
+import { getCompanyIdFromRequest } from "@/lib/tenant";
 
 export async function POST(req: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(req);
     await dbConnect();
     const body = await req.json();
     const { username, password, name, phone, role, status } = body;
@@ -24,7 +26,8 @@ export async function POST(req: Request) {
       name: name || '',
       phone: phone || '',
       role: role || 'driver',
-      status: status || 'Active'
+      status: status || 'Active',
+      companyId,
     });
 
     await newUser.save();

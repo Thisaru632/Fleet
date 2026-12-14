@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import User from "@/models/User";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export async function POST(req: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(req);
     await dbConnect();
     const body = await req.json();
     const { username } = body;
@@ -12,7 +14,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Username is required." }, { status: 400 });
     }
 
-    const deletedUser = await User.findOneAndDelete({ username });
+    const deletedUser = await User.findOneAndDelete(withCompanyFilter({ username }, companyId));
 
     if (!deletedUser) {
       return NextResponse.json({ error: "Driver not found." }, { status: 404 });

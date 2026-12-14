@@ -3,12 +3,14 @@ import { getDrive } from "@/lib/google";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
 import { Readable } from "stream";
+import { getCompanyIdFromRequest } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { timestamp, drvId, array, files } = await request.json();
     
     if (!drvId || !array) {
@@ -96,6 +98,7 @@ export async function POST(request: Request) {
       scDue: scDue,
       folderUrl,
       folderId,
+      companyId,
       images: imagesToSave,
       rawValues: ["Pending", newReference, timestamp, ...array]
     });

@@ -3,11 +3,16 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Trip from '@/models/Trip';
 import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader as getAuthHeader } from '@/lib/lakmobile';
+import { getCompanyIdFromRequest, isMainFleetCompany } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
+    if (!isMainFleetCompany(companyId)) {
+      return NextResponse.json({ dataBundle: [], total: 0 });
+    }
     const { searchParams } = new URL(request.url);
 
     // Check if fetching single booking detail

@@ -8,6 +8,7 @@ const AccountSheetSchema: Schema = new Schema({
   vehicle: { type: String },
   status: { type: String },
   rawValues: { type: [Schema.Types.Mixed] },
+  companyId: { type: String, default: "SENU", index: true },
 }, { timestamps: true });
 
 // Create a unique index on bookingRef to avoid duplicates if applicable

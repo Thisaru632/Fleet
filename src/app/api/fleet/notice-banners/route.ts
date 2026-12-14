@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import NoticeBanner from "@/models/NoticeBanner";
 import SheetMetadata from "@/models/SheetMetadata";
+import { companyQuery, getCompanyIdFromRequest, isMainFleetCompany, scopedMetadataKey } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,30 +12,34 @@ function isAuthorizedNoticeUser(userId?: string | null): boolean {
   return clean === "VD0001" || clean === "SCD001";
 }
 
-async function ensureInitialBannerSeeded() {
-  const seeded = await SheetMetadata.findOne({ key: "notice_banners_seeded" }).lean();
+async function ensureInitialBannerSeeded(companyId: string) {
+  if (!isMainFleetCompany(companyId)) return;
+  const seedKey = scopedMetadataKey("notice_banners_seeded", companyId);
+  const seeded = await SheetMetadata.findOne({ key: seedKey }).lean();
   if (!seeded) {
-    const count = await NoticeBanner.countDocuments();
+    const count = await NoticeBanner.countDocuments(companyQuery(companyId));
     if (count === 0) {
       await NoticeBanner.create({
         title: "Notice Banner",
         imageUrl: "/notice/notice_banner.jpg",
         uploadedBy: "VD0001",
+        companyId,
       });
     }
     await SheetMetadata.findOneAndUpdate(
-      { key: "notice_banners_seeded" },
-      { key: "notice_banners_seeded", value: true },
+      { key: seedKey },
+      { key: seedKey, value: true },
       { upsert: true, new: true }
     );
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
-    await ensureInitialBannerSeeded();
-    const banners = await NoticeBanner.find().sort({ createdAt: 1 }).lean();
+    await ensureInitialBannerSeeded(companyId);
+    const banners = await NoticeBanner.find(companyQuery(companyId)).sort({ createdAt: 1 }).lean();
     return NextResponse.json({ banners });
   } catch (error: any) {
     console.error("Error fetching notice banners:", error);
@@ -44,6 +49,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     await dbConnect();
     const { imageUrl, title, userId } = await request.json();
 
@@ -55,15 +61,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Banner image is required." }, { status: 400 });
     }
 
-    await ensureInitialBannerSeeded();
+    await ensureInitialBannerSeeded(companyId);
 
     await NoticeBanner.create({
       title: String(title || "Notice Banner").trim() || "Notice Banner",
       imageUrl,
       uploadedBy: "VD0001",
+      companyId,
     });
 
-    const banners = await NoticeBanner.find().sort({ createdAt: 1 }).lean();
+    const banners = await NoticeBanner.find(companyQuery(companyId)).sort({ createdAt: 1 }).lean();
     return NextResponse.json({ success: true, banners });
   } catch (error: any) {
     console.error("Error adding notice banner:", error);

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function DELETE(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { searchParams } = new URL(request.url);
     const ref = searchParams.get("ref");
 
@@ -14,7 +16,7 @@ export async function DELETE(request: Request) {
     }
 
     await dbConnect();
-    const result = await Trip.deleteOne({ reference: ref.trim() });
+    const result = await Trip.deleteOne(withCompanyFilter({ reference: ref.trim() }, companyId));
 
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: "Trip not found" }, { status: 404 });

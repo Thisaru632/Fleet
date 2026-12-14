@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
+import { getCompanyIdFromRequest, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
 export async function PUT(request: Request) {
   try {
+    const companyId = getCompanyIdFromRequest(request);
     const { reference, rawValues } = await request.json();
 
     if (!reference || !rawValues) {
@@ -13,7 +15,7 @@ export async function PUT(request: Request) {
     }
 
     await dbConnect();
-    const trip = await Trip.findOne({ reference: reference.trim() });
+    const trip = await Trip.findOne(withCompanyFilter({ reference: reference.trim() }, companyId));
 
     if (!trip) {
       return NextResponse.json({ error: "Trip not found" }, { status: 404 });
@@ -50,7 +52,7 @@ export async function PUT(request: Request) {
     }
 
     await Trip.updateOne(
-      { reference: reference.trim() },
+      withCompanyFilter({ reference: reference.trim() }, companyId),
       {
         $set: {
           status: rawValues[0] || trip.status,

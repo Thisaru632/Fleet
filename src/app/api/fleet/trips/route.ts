@@ -3,6 +3,7 @@ import dbConnect from "@/lib/mongodb";
 import Trip from "@/models/Trip";
 import AccountSheet from "@/models/AccountSheet";
 import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader as getAuthHeader } from "@/lib/lakmobile";
+import { getCompanyIdFromRequest, isMainFleetCompany, withCompanyFilter } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -57,6 +58,8 @@ async function fetchDriverTripsFromLakMobile(cleanDrvId: string): Promise<any[]>
 }
 
 export async function GET(request: Request) {
+  const companyId = getCompanyIdFromRequest(request);
+  const isMainSenu = isMainFleetCompany(companyId);
   const { searchParams } = new URL(request.url);
   const drvId = searchParams.get("drvId");
 
@@ -76,32 +79,34 @@ export async function GET(request: Request) {
 
     // Run Lak Mobile fetch, AccountSheet fallback, and driver's Trip query in parallel
     const [lakTrips, accountDocs, tripsInDb] = await Promise.all([
-      fetchDriverTripsFromLakMobile(cleanDrvId),
-      AccountSheet.find(
-        {
-          $and: [
+      isMainSenu ? fetchDriverTripsFromLakMobile(cleanDrvId) : Promise.resolve([]),
+      isMainSenu
+        ? AccountSheet.find(
             {
-              $or: [
-                { driverId: { $in: drvVariants } },
-                { "rawValues.16": { $in: drvVariants } },
-                { "rawValues.9": { $in: drvVariants } }
+              $and: [
+                {
+                  $or: [
+                    { driverId: { $in: drvVariants } },
+                    { "rawValues.16": { $in: drvVariants } },
+                    { "rawValues.9": { $in: drvVariants } }
+                  ]
+                },
+                {
+                  $or: [
+                    { status: { $in: statusVariants } },
+                    { "rawValues.15": { $in: statusVariants } }
+                  ]
+                }
               ]
             },
-            {
-              $or: [
-                { status: { $in: statusVariants } },
-                { "rawValues.15": { $in: statusVariants } }
-              ]
-            }
-          ]
-        },
-        { bookingRef: 1, vehicle: 1, driverId: 1, status: 1, rawValues: 1 }
-      ).lean().catch((accountError) => {
-        console.error("AccountSheet fallback skipped:", accountError);
-        return [] as any[];
-      }),
+            { bookingRef: 1, vehicle: 1, driverId: 1, status: 1, rawValues: 1 }
+          ).lean().catch((accountError) => {
+            console.error("AccountSheet fallback skipped:", accountError);
+            return [] as any[];
+          })
+        : Promise.resolve([] as any[]),
       Trip.find(
-        { driverId: { $in: drvVariants } },
+        withCompanyFilter({ driverId: { $in: drvVariants } }, companyId),
         { reference: 1, status: 1, rawValues: 1 },
         { sort: { updatedAt: -1 }, allowDiskUse: true }
       ).lean() as Promise<any[]>
