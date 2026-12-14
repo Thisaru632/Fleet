@@ -16,6 +16,9 @@ function isLakBookingCredit(b: any): boolean {
   if (!b) return false;
   const payType = String(b.paymentType ?? "").trim().toUpperCase();
   const settleType = String(b.settlementType ?? "").trim().toUpperCase();
+  if (settleType === "CASH" || settleType === "CA") {
+    return false;
+  }
   return (
     payType === "CP" ||
     payType === "CREDIT" ||

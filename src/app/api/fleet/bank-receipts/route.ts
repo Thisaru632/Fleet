@@ -75,7 +75,8 @@ async function fetchLakMobileCashRefSet(): Promise<Set<string> | null> {
       const idStr = String(b?.id ?? "").trim().toUpperCase();
       if (!idStr) return;
       const payType = String(b?.paymentType ?? "").trim().toUpperCase();
-      if (payType === "CA" || payType === "CASH") {
+      const settleType = String(b?.settlementType ?? "").trim().toUpperCase();
+      if (payType === "CA" || payType === "CASH" || settleType === "CASH" || settleType === "CA") {
         cashSet.add(idStr);
       }
     });
