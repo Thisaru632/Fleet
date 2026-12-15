@@ -542,7 +542,7 @@ export async function GET(request: Request) {
       if (br.tripRef) bankReceiptMap.set(String(br.tripRef).trim().toUpperCase(), br);
     });
 
-    const lakMetaMap = isMainSenu ? await fetchLakMobileMetaMap(rawTripsForPage) : new Map<string, { isCredit: boolean; endTime: string }>();
+    const lakMetaMap = await fetchLakMobileMetaMap(rawTripsForPage);
 
     const nowColomboForFilter = new Intl.DateTimeFormat("sv-SE", {
       timeZone: "Asia/Colombo",

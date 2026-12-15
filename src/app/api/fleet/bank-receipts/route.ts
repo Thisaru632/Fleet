@@ -147,7 +147,7 @@ export async function GET(request: Request) {
           purpose: 1,
           paymentStatus: 1
         }).sort({ createdAt: -1 }).limit(100).lean(),
-        isMainSenu ? fetchLakMobileCashRefSet() : Promise.resolve(null)
+        fetchLakMobileCashRefSet()
       ]);
 
       const activeUploadedSet = new Set<string>();

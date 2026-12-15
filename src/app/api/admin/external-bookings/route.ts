@@ -3,16 +3,14 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Trip from '@/models/Trip';
 import { LAKMOBILE_BASE_URL as BASE_URL, LAKMOBILE_TENANT as TENANT, getLakAuthHeader as getAuthHeader } from '@/lib/lakmobile';
-import { getCompanyIdFromRequest, isMainFleetCompany } from '@/lib/tenant';
+import { companyQuery, getCompanyIdFromRequest, isMainFleetCompany, withCompanyFilter } from '@/lib/tenant';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
     const companyId = getCompanyIdFromRequest(request);
-    if (!isMainFleetCompany(companyId)) {
-      return NextResponse.json({ dataBundle: [], total: 0 });
-    }
+    const isMainSenu = isMainFleetCompany(companyId);
     const { searchParams } = new URL(request.url);
 
     // Check if fetching single booking detail
@@ -132,6 +130,24 @@ export async function GET(request: Request) {
       );
     }
 
+    if (!isMainSenu && Array.isArray(data?.dataBundle)) {
+      await dbConnect();
+      const companyUsers = await User.find(
+        companyQuery(companyId),
+        { username: 1, driverId: 1 }
+      ).lean();
+      const companyDriverSet = new Set<string>();
+      companyUsers.forEach((u: any) => {
+        if (u.username) companyDriverSet.add(String(u.username).trim().toUpperCase());
+        if (u.driverId) companyDriverSet.add(String(u.driverId).trim().toUpperCase());
+      });
+      data.dataBundle = data.dataBundle.filter((b: any) => {
+        const drvCode = String(b?.driverId || b?.driver?.userId || '').trim().toUpperCase();
+        return Boolean(drvCode && companyDriverSet.has(drvCode));
+      });
+      data.total = data.dataBundle.length;
+    }
+
     if ((fleetOnly || includeDetails) && Array.isArray(data?.dataBundle)) {
       let items: any[] = data.dataBundle;
       const fleetDriverMap = new Map<string, string>();
@@ -140,7 +156,7 @@ export async function GET(request: Request) {
 
       if (fleetOnly) {
         await dbConnect();
-        const users = await User.find({}, { username: 1, driverId: 1, name: 1, status: 1 }).lean();
+        const users = await User.find(companyQuery(companyId), { username: 1, driverId: 1, name: 1, status: 1 }).lean();
         users.forEach((u: any) => {
           const uName = String(u.name ?? '').trim();
           if (u.username) {
@@ -166,7 +182,7 @@ export async function GET(request: Request) {
         if (items.length > 0) {
           const bookingIdStrings = items.map((b: any) => String(b.id).trim());
           const matchedTrips = await Trip.find(
-            { 'rawValues.12': { $in: bookingIdStrings } },
+            withCompanyFilter({ 'rawValues.12': { $in: bookingIdStrings } }, companyId),
             { rawValues: 1, finalPrice: 1, status: 1 }
           ).lean();
           matchedTrips.forEach((t: any) => {

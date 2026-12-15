@@ -45,9 +45,6 @@ export async function GET(request: Request) {
     await dbConnect();
     
     if (type === "trip") {
-      if (!isMainSenu) {
-        return NextResponse.json({ details: null });
-      }
       const trimmedRef = ref.trim();
 
       // 1. Try direct fetch from Lak Mobile live API first
@@ -118,14 +115,16 @@ export async function GET(request: Request) {
         return NextResponse.json({ details: expanded, hireType: detail.hireType ?? null });
       }
 
-      // 2. Fallback to MongoDB AccountSheet if Lak Mobile didn't return detail
-      const accountDoc = await AccountSheet.findOne({
-        $or: [
-          { bookingRef: trimmedRef },
-          { "rawValues.11": trimmedRef },
-          { "rawValues.0": trimmedRef }
-        ]
-      }).lean() as any;
+      // 2. Fallback to MongoDB AccountSheet if Lak Mobile didn't return detail (SENU only)
+      const accountDoc = isMainSenu
+        ? (await AccountSheet.findOne({
+            $or: [
+              { bookingRef: trimmedRef },
+              { "rawValues.11": trimmedRef },
+              { "rawValues.0": trimmedRef }
+            ]
+          }).lean() as any)
+        : null;
 
       if (!accountDoc) {
         return NextResponse.json({ details: null });

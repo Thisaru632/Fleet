@@ -79,7 +79,7 @@ export async function GET(request: Request) {
 
     // Run Lak Mobile fetch, AccountSheet fallback, and driver's Trip query in parallel
     const [lakTrips, accountDocs, tripsInDb] = await Promise.all([
-      isMainSenu ? fetchDriverTripsFromLakMobile(cleanDrvId) : Promise.resolve([]),
+      fetchDriverTripsFromLakMobile(cleanDrvId),
       isMainSenu
         ? AccountSheet.find(
             {
