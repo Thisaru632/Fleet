@@ -46,7 +46,17 @@ async function resolveDriverIdRegexes(driverId: string, companyId?: string): Pro
     .map((id) => new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"));
 }
 
-async function fetchLakMobileCashRefSet(): Promise<Set<string> | null> {
+function formatLakEndTime(dt?: string | null): string {
+  if (!dt) return "";
+  const str = String(dt).trim();
+  const parts = str.split("T");
+  if (parts.length === 2) {
+    return `${parts[0]} ${parts[1].substring(0, 5)}`;
+  }
+  return str.slice(0, 16);
+}
+
+async function fetchLakMobileCashInfo(): Promise<{ cashSet: Set<string>; endTimeMap: Map<string, string> } | null> {
   try {
     const now = new Date();
     const toDate = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
@@ -70,6 +80,7 @@ async function fetchLakMobileCashRefSet(): Promise<Set<string> | null> {
     const data = await res.json();
     const bookings = Array.isArray(data?.dataBundle) ? data.dataBundle : [];
     const cashSet = new Set<string>();
+    const endTimeMap = new Map<string, string>();
 
     bookings.forEach((b: any) => {
       const idStr = String(b?.id ?? "").trim().toUpperCase();
@@ -79,9 +90,13 @@ async function fetchLakMobileCashRefSet(): Promise<Set<string> | null> {
       if (payType === "CA" || payType === "CASH" || settleType === "CASH" || settleType === "CA") {
         cashSet.add(idStr);
       }
+      const endTime = formatLakEndTime(b?.estimatedCompletedAt || b?.completedAt);
+      if (endTime) {
+        endTimeMap.set(idStr, endTime);
+      }
     });
 
-    return cashSet;
+    return { cashSet, endTimeMap };
   } catch (err) {
     console.error("Error fetching Lak Mobile bookings for cash filter:", err);
     return null;
@@ -129,7 +144,7 @@ export async function GET(request: Request) {
       }
 
       // Fetch active receipts, candidate trips, and Lak Mobile cash bookings in parallel
-      const [activeReceipts, trips, lakCashSet] = await Promise.all([
+      const [activeReceipts, trips, lakCashInfo] = await Promise.all([
         BankReceipt.find(
           withCompanyFilter({ status: { $in: ["Submitted", "Approved"] } }, companyId),
           { reference: 1, tripRef: 1 }
@@ -147,8 +162,23 @@ export async function GET(request: Request) {
           purpose: 1,
           paymentStatus: 1
         }).sort({ createdAt: -1 }).limit(100).lean(),
-        fetchLakMobileCashRefSet()
+        fetchLakMobileCashInfo()
       ]);
+
+      const lakCashSet = lakCashInfo?.cashSet || null;
+      const lakEndTimeMap = lakCashInfo?.endTimeMap || new Map<string, string>();
+      const nowColomboStr = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Asia/Colombo",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+        .format(new Date())
+        .replace("T", " ")
+        .slice(0, 16);
 
       const activeUploadedSet = new Set<string>();
       activeReceipts.forEach((r: any) => {
@@ -200,6 +230,12 @@ export async function GET(request: Request) {
         );
         const combinedScDue = scDueAmount + drvComms;
 
+        const lakEndTime = (tripRefUpper && lakEndTimeMap.get(tripRefUpper)) || (refUpper && lakEndTimeMap.get(refUpper)) || "";
+        const endTimeNormalized = lakEndTime.trim().slice(0, 16);
+        const isEndTimeExceeded = Boolean(
+          /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(endTimeNormalized) && endTimeNormalized < nowColomboStr
+        );
+
         pendingRefs.push({
           reference: t.reference,
           tripRef: t.rawValues?.[12] || "",
@@ -209,7 +245,9 @@ export async function GET(request: Request) {
           scDueAmount,
           drvComms,
           scDue: combinedScDue,
-          startTs: t.rawValues?.[2] || t.timestamp || ""
+          startTs: t.rawValues?.[2] || t.timestamp || "",
+          lakEndTime,
+          isEndTimeExceeded,
         });
       });
 

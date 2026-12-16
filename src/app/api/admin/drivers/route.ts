@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     await dbConnect();
     const users = await User.find(
       companyQuery(companyId),
-      { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }
+      { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1, driverLevel: 1 }
     )
       .sort({ username: 1 })
       .lean();
@@ -23,6 +23,7 @@ export async function GET(request: Request) {
       phone: u.phone || "",
       role: u.role || "Driver",
       status: u.status || "Active",
+      driverLevel: u.driverLevel || "",
     }));
 
     return NextResponse.json({ drivers });

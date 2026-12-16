@@ -360,7 +360,7 @@ export async function GET(request: Request) {
       ]),
       Trip.distinct("vehicle", cFilter),
       Trip.distinct("driverId", cFilter),
-      User.find(cFilter, { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1 }).lean(),
+      User.find(cFilter, { username: 1, name: 1, password: 1, phone: 1, role: 1, status: 1, driverLevel: 1 }).lean(),
       SheetMetadata.findOne({ key: scopedMetadataKey("added_vehicles", companyId) }).lean(),
       Trip.find(query, { reference: 1, driverId: 1, paymentStatus: 1, rawValues: 1, vehicle: 1, status: 1, finalPrice: 1, purpose: 1 }).lean(),
       BankReceipt.find(cFilter, { reference: 1, tripRef: 1, status: 1, receiptValue: 1, imageName: 1 }).lean().catch(() => [])
@@ -640,7 +640,8 @@ export async function GET(request: Request) {
         name: u.name,
         phone: u.phone,
         role: u.role || 'Driver',
-        status: u.status || 'Active'
+        status: u.status || 'Active',
+        driverLevel: u.driverLevel || ''
       };
     });
 

@@ -58,7 +58,13 @@ export async function POST(request: Request) {
         companyId,
       });
 
-      const response = NextResponse.json({ success: true, user: userData, companyId, companyName });
+      const response = NextResponse.json({
+        success: true,
+        user: userData,
+        companyId,
+        companyName,
+        driverLevel: user.driverLevel || "",
+      });
       response.cookies.set(SESSION_COOKIE_NAME, token, {
         httpOnly: true,
         sameSite: "lax",

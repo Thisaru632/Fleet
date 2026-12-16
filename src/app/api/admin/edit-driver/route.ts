@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     const companyId = getCompanyIdFromRequest(req);
     await dbConnect();
     const body = await req.json();
-    const { username, originalUsername, password, name, phone, role, status } = body;
+    const { username, originalUsername, password, name, phone, role, status, driverLevel } = body;
 
     const currentUsername = originalUsername || username;
     const newUsername = typeof username === "string" ? username.trim() : username;
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
 
     const updatedUser = await User.findOneAndUpdate(
       withCompanyFilter({ username: currentUsername }, companyId),
-      { $set: { username: newUsername, password, name, phone, role, status } },
+      { $set: { username: newUsername, password, name, phone, role, status, driverLevel: driverLevel || '' } },
       { new: true }
     );
 

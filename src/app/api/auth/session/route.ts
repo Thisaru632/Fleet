@@ -33,7 +33,12 @@ export async function POST(request: Request) {
       companyId,
     });
 
-    const res = NextResponse.json({ success: true, companyId, companyName });
+    const res = NextResponse.json({
+      success: true,
+      companyId,
+      companyName,
+      driverLevel: user.driverLevel || "",
+    });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",

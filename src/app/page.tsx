@@ -110,6 +110,7 @@ const captureLocation = (): Promise<string> => {
 export default function FleetApp() {
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
+  const [userDriverLevel, setUserDriverLevel] = useState<string>('');
   const [adminOriginUser, setAdminOriginUser] = useState<any>(null);
   const [allDriversList, setAllDriversList] = useState<any[]>([]);
   const isAdminSession = user?.[2]?.toLowerCase() === 'admin' || !!adminOriginUser;
@@ -445,6 +446,7 @@ export default function FleetApp() {
   });
   const [reportVehicleFilter, setReportVehicleFilter] = useState('All');
   const [vehicleCommissions, setVehicleCommissions] = useState<Record<string, number>>({});
+  const [vehicleLevel2Commissions, setVehicleLevel2Commissions] = useState<Record<string, number>>({});
   const [accountSheetData, setAccountSheetData] = useState<any>(null);
   const [fetchingAccountData, setFetchingAccountData] = useState(false);
   const [accountSearch, setAccountSearch] = useState('');
@@ -837,6 +839,7 @@ export default function FleetApp() {
       .then(safeJson)
       .then(data => {
         if (data && data.commissions) setVehicleCommissions(data.commissions);
+        if (data && data.level2Commissions) setVehicleLevel2Commissions(data.level2Commissions);
       })
       .catch(err => console.error("Error fetching commissions:", err));
   }, []);
@@ -1668,12 +1671,20 @@ export default function FleetApp() {
       const parsedUser = normalizeUserCode(JSON.parse(savedUser), 'fleetUser');
       const syncAndLoad = async () => {
         try {
-          if (sessionStorage.getItem('fleetSessionUser') !== String(parsedUser?.[0] || '')) {
-            await fetch('/api/auth/session', {
+          const cachedLevel = localStorage.getItem('fleetUserLevel') || '';
+          if (cachedLevel) setUserDriverLevel(cachedLevel);
+          if (sessionStorage.getItem('fleetSessionUser') !== String(parsedUser?.[0] || '') || !cachedLevel) {
+            const sRes = await fetch('/api/auth/session', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ username: parsedUser?.[0], password: parsedUser?.[1] }),
             });
+            const sData = await safeJson(sRes);
+            if (sData && sData.driverLevel !== undefined) {
+              const lvl = String(sData.driverLevel || '');
+              setUserDriverLevel(lvl);
+              localStorage.setItem('fleetUserLevel', lvl);
+            }
             sessionStorage.setItem('fleetSessionUser', String(parsedUser?.[0] || ''));
           }
         } catch {}
@@ -1796,7 +1807,7 @@ export default function FleetApp() {
             setPendingFleetHireRefs(data.pendingRefs);
             if (showWarningOnLoad) {
               const currYm = new Date().toLocaleString('sv-SE').slice(0, 7);
-              const currMonthUnpaid = data.pendingRefs.filter((r: any) => String(r.startTs || '').trim().slice(0, 7) === currYm);
+              const currMonthUnpaid = data.pendingRefs.filter((r: any) => r.isEndTimeExceeded === true && String(r.startTs || '').trim().slice(0, 7) === currYm);
               if (currMonthUnpaid.length > 0) {
                 setShowUnpaidHiresWarning(true);
               } else {
@@ -1843,7 +1854,9 @@ export default function FleetApp() {
 
   const confirmLogout = () => {
     localStorage.removeItem('fleetUser');
+    localStorage.removeItem('fleetUserLevel');
     localStorage.removeItem('fleetAdminOriginUser');
+    setUserDriverLevel('');
     try {
       sessionStorage.removeItem('fleetSessionUser');
       sessionStorage.removeItem('fleetAdminDataCache');
@@ -1871,6 +1884,9 @@ export default function FleetApp() {
       driverObj.name || driverObj.username
     ];
     localStorage.setItem('fleetUser', JSON.stringify(nextUser));
+    const nextLvl = String(driverObj.driverLevel || '');
+    localStorage.setItem('fleetUserLevel', nextLvl);
+    setUserDriverLevel(nextLvl);
     setUser(nextUser);
     fetchInitialData(nextUser[0], true);
   };
@@ -1881,6 +1897,8 @@ export default function FleetApp() {
     localStorage.removeItem('fleetAdminOriginUser');
     const restored = adminOriginUser;
     setAdminOriginUser(null);
+    setUserDriverLevel('');
+    localStorage.removeItem('fleetUserLevel');
     setUser(restored);
     fetchInitialData(restored[0], true);
   };
@@ -3115,13 +3133,25 @@ export default function FleetApp() {
         setFormData((prev: any) => {
           // Calculate Driver Salary based on Form Vehicle Number (Fleet Data) & Dynamic Commission Rate
           const vehicleNumber = prev.vehicle ? prev.vehicle.toString().trim().toUpperCase() : '';
-          // Normalize state keys
+          // Normalize Level 1 & Level 2 commission keys
           const normalizedComms: Record<string, number> = {};
           for (const key in vehicleCommissions) {
             normalizedComms[key.trim().toUpperCase()] = vehicleCommissions[key];
           }
+          const normalizedLevel2Comms: Record<string, number> = {};
+          for (const key in vehicleLevel2Commissions) {
+            normalizedLevel2Comms[key.trim().toUpperCase()] = vehicleLevel2Commissions[key];
+          }
 
-          const commissionRate = normalizedComms[vehicleNumber];
+          const activeDriverObj = (allDriversList || []).find((d: any) => String(d.username || '').trim().toUpperCase() === String(user?.[0] || '').trim().toUpperCase())
+            || (adminData?.tables?.driversList || []).find((d: any) => String(d.username || '').trim().toUpperCase() === String(user?.[0] || '').trim().toUpperCase());
+          const effectiveLevel = String(activeDriverObj?.driverLevel || userDriverLevel || '').trim().toLowerCase();
+          const isLevel2Driver = effectiveLevel === 'level 2';
+
+          const lvl2Rate = normalizedLevel2Comms[vehicleNumber];
+          const commissionRate = isLevel2Driver && lvl2Rate !== undefined && lvl2Rate > 0
+            ? lvl2Rate
+            : normalizedComms[vehicleNumber];
 
           let rawSalary = '';
           if (commissionRate !== undefined && commissionRate > 0) {
@@ -4185,7 +4215,7 @@ export default function FleetApp() {
     );
   };
 
-  if (!user) return <LoginModal onLogin={(u) => { try { sessionStorage.setItem('fleetSessionUser', String(u?.[0] || '')); sessionStorage.removeItem('fleetAdminDataCache'); } catch {} setUser(u); fetchInitialData(u[0], true); }} />;
+  if (!user) return <LoginModal onLogin={(u, lvl) => { try { sessionStorage.setItem('fleetSessionUser', String(u?.[0] || '')); sessionStorage.removeItem('fleetAdminDataCache'); } catch {} setUserDriverLevel(String(lvl || '')); setUser(u); fetchInitialData(u[0], true); }} />;
 
   return (
     <>
@@ -8343,7 +8373,7 @@ export default function FleetApp() {
                       <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Driver Management</h3>
                     </div>
                     <button
-                      onClick={() => setAddingDriver({ username: '', password: '', name: '', phone: '', role: 'driver', status: 'Active', vehicle: 'Unassigned' })}
+                      onClick={() => setAddingDriver({ username: '', password: '', name: '', phone: '', role: 'driver', status: 'Active', vehicle: 'Unassigned', driverLevel: '' })}
                       className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl text-[11px] font-black transition-colors uppercase tracking-wider shadow-lg shadow-emerald-500/20"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -8401,7 +8431,7 @@ export default function FleetApp() {
                       <table className="w-full text-left">
                         <thead>
                           <tr className="border-b border-white/5 bg-white/[0.02]">
-                            {['User Name', 'Password', 'Role', 'Name', 'Phone Number', 'Assigned Vehicle', 'Status', 'Actions'].map(h => (
+                            {['User Name', 'Password', 'Role', 'Level', 'Name', 'Phone Number', 'Assigned Vehicle', 'Status', 'Actions'].map(h => (
                               <th key={h} className={cn(
                                 "px-4 py-1.5 text-[9px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap",
                                 h === 'Actions' ? "sticky right-0 z-10 bg-slate-900 shadow-[-10px_0_20px_-5px_rgba(0,0,0,0.5)] border-l border-white/5 w-[1%]" : "",
@@ -8446,6 +8476,15 @@ export default function FleetApp() {
                                 <td className="px-4 py-1.5 text-[11px] font-bold text-emerald-500 whitespace-nowrap">{driver.username}</td>
                                 <td className="px-4 py-1.5 text-[11px] font-mono text-slate-400 whitespace-nowrap">{driver.password}</td>
                                 <td className="px-4 py-1.5 text-[11px] font-bold text-indigo-400 whitespace-nowrap">{driver.role}</td>
+                                <td className="px-4 py-1.5 text-[11px] whitespace-nowrap">
+                                  {driver.driverLevel ? (
+                                    <span className="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                      {driver.driverLevel}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-500">-</span>
+                                  )}
+                                </td>
                                 <td className="px-4 py-1.5 text-[11px] font-bold text-white whitespace-nowrap">{driver.name || '-'}</td>
                                 <td className="px-4 py-1.5 text-[11px] text-slate-400 whitespace-nowrap">{driver.phone || '-'}</td>
                                 <td className="px-4 py-1.5 text-[11px] whitespace-nowrap">
@@ -8473,7 +8512,7 @@ export default function FleetApp() {
                                     View
                                   </button>
                                   <button
-                                    onClick={() => setEditingDriver({ ...driver, originalUsername: driver.username, vehicle: assignedVehicle })}
+                                    onClick={() => setEditingDriver({ ...driver, originalUsername: driver.username, vehicle: assignedVehicle, driverLevel: driver.driverLevel || '' })}
                                     className="flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg text-[10px] font-black transition-colors uppercase tracking-wider"
                                   >
                                     <Edit className="w-3 h-3" />
@@ -9267,7 +9306,7 @@ export default function FleetApp() {
                           const res = await fetch('/api/admin/commissions', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ commissions: vehicleCommissions })
+                            body: JSON.stringify({ commissions: vehicleCommissions, level2Commissions: vehicleLevel2Commissions })
                           });
                           if (!res.ok) throw new Error('Failed to save');
                           setAlert({ type: 'success', message: 'Commission rates saved to database successfully!' });
@@ -9286,9 +9325,10 @@ export default function FleetApp() {
                       <table className="w-full text-left">
                         <thead>
                           <tr className="border-b border-white/5 bg-white/[0.02]">
-                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/2">Vehicle Number</th>
-                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Commission Rate (%)</th>
-                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Actions</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/3">Vehicle Number</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Level 1 Commission (%)</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/4">Level 2 Commission (%)</th>
+                            <th className="px-4 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest w-1/6">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
@@ -9312,13 +9352,27 @@ export default function FleetApp() {
                                 </div>
                               </td>
                               <td className="px-4 py-2">
+                                <div className="relative w-32">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    placeholder="e.g. 12"
+                                    value={vehicleLevel2Commissions[vehicle] !== undefined ? vehicleLevel2Commissions[vehicle] : ''}
+                                    onChange={(e) => setVehicleLevel2Commissions(prev => ({ ...prev, [vehicle]: parseFloat(e.target.value) || 0 }))}
+                                    className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-2 px-4 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors pr-8"
+                                  />
+                                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">%</span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-2">
                                 <button
                                   onClick={async () => {
                                     try {
                                       const res = await fetch('/api/admin/commissions', {
                                         method: 'POST',
                                         headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ commissions: vehicleCommissions })
+                                        body: JSON.stringify({ commissions: vehicleCommissions, level2Commissions: vehicleLevel2Commissions })
                                       });
                                       if (!res.ok) throw new Error('Failed to save');
                                       setAlert({ type: 'success', message: `Commission rate for ${vehicle} updated to ${vehicleCommissions[vehicle] || 0}% in database` });
@@ -11466,7 +11520,7 @@ export default function FleetApp() {
           {showUnpaidHiresWarning && stage !== 'admin' && (() => {
             const currYm = new Date().toLocaleString('sv-SE').slice(0, 7);
             const currMonthUnpaid = (pendingFleetHireRefs || []).filter(
-              (r: any) => String(r.startTs || '').trim().slice(0, 7) === currYm
+              (r: any) => r.isEndTimeExceeded === true && String(r.startTs || '').trim().slice(0, 7) === currYm
             );
             if (currMonthUnpaid.length === 0) return null;
             const currMonthLabel = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
@@ -12436,6 +12490,19 @@ export default function FleetApp() {
                       />
                     </div>
 
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Driver Level</label>
+                      <select
+                        className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-3 px-4 text-xs text-white focus:border-emerald-500 focus:outline-none transition-colors"
+                        value={editingDriver.driverLevel || ''}
+                        onChange={(e) => setEditingDriver({ ...editingDriver, driverLevel: e.target.value })}
+                      >
+                        <option value="">Select Level</option>
+                        <option value="Level 1">Level 1</option>
+                        <option value="Level 2">Level 2</option>
+                      </select>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="space-y-2">
                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Role</label>
@@ -12572,6 +12639,19 @@ export default function FleetApp() {
                         value={addingDriver.phone || ''}
                         onChange={(e) => setAddingDriver({ ...addingDriver, phone: e.target.value })}
                       />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Driver Level</label>
+                      <select
+                        className="w-full bg-slate-900/50 border border-white/10 rounded-xl py-3 px-4 text-xs text-white focus:border-emerald-500 focus:outline-none transition-colors"
+                        value={addingDriver.driverLevel || ''}
+                        onChange={(e) => setAddingDriver({ ...addingDriver, driverLevel: e.target.value })}
+                      >
+                        <option value="">Select Level</option>
+                        <option value="Level 1">Level 1</option>
+                        <option value="Level 2">Level 2</option>
+                      </select>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

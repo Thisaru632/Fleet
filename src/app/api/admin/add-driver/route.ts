@@ -8,7 +8,7 @@ export async function POST(req: Request) {
     const companyId = getCompanyIdFromRequest(req);
     await dbConnect();
     const body = await req.json();
-    const { username, password, name, phone, role, status } = body;
+    const { username, password, name, phone, role, status, driverLevel } = body;
 
     if (!username || !password) {
       return NextResponse.json({ error: "Username and password are required." }, { status: 400 });
@@ -27,6 +27,7 @@ export async function POST(req: Request) {
       phone: phone || '',
       role: role || 'driver',
       status: status || 'Active',
+      driverLevel: driverLevel || '',
       companyId,
     });
 

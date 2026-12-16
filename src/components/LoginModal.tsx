@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { LogIn, User, Lock, Loader2 } from 'lucide-react';
 
 interface LoginModalProps {
-  onLogin: (user: any) => void;
+  onLogin: (user: any, driverLevel?: string) => void;
 }
 
 export default function LoginModal({ onLogin }: LoginModalProps) {
@@ -34,7 +34,8 @@ export default function LoginModal({ onLogin }: LoginModalProps) {
       const data = await res.json();
       if (data.success) {
         localStorage.setItem('fleetUser', JSON.stringify(data.user));
-        onLogin(data.user);
+        localStorage.setItem('fleetUserLevel', String(data.driverLevel || ''));
+        onLogin(data.user, data.driverLevel || '');
       } else {
         setError(data.message || 'Login failed');
       }
